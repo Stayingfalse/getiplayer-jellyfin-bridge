@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MediaBrowser.Common.Net;
 
 namespace Jellyfin.Plugin.GetIplayer;
 
@@ -29,7 +28,7 @@ public record BridgeDownload(string Pid);
 public record BridgeFollow(string Id, string Type, string Show);
 
 /// <summary>Calls the bridge that runs beside get_iplayer.</summary>
-public class BridgeClient(IHttpClientFactory httpClientFactory)
+public class BridgeClient
 {
     private const int PageSize = 500;
 
@@ -156,13 +155,10 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
         var configuration = Plugin.Instance!.Configuration;
         var address = $"{configuration.BridgeUrl.Trim().TrimEnd('/')}/api/v1/{path}";
         using var request = new HttpRequestMessage(method, address) { Content = content };
-        // The bridge drops idle connections, and one can go just as it is reused.
-        request.Headers.ConnectionClose = true;
         request.Headers.Add("X-Api-Key", configuration.ApiKey.Trim());
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        return await httpClientFactory.CreateClient(NamedClient.Default)
-            .SendAsync(request, timeout.Token).ConfigureAwait(false);
+        return await LocalHttp.Client.SendAsync(request, timeout.Token).ConfigureAwait(false);
     }
 }

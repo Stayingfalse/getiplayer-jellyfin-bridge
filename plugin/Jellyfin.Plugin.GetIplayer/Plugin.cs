@@ -17,6 +17,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Gets or sets the folder that downloads are moved to later, as Jellyfin sees it, if any.</summary>
     public string LibraryFolder { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the address of MeTube, which downloads videos from other sites, if it is used.</summary>
+    public string VideosUrl { get; set; } = string.Empty;
 }
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
@@ -37,7 +40,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
-        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{GetType().Namespace}.configPage.html" }
+        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{GetType().Namespace}.configPage.html" },
+        new PluginPageInfo
+        {
+            Name = "get_iplayer_videos",
+            DisplayName = "Video downloads",
+            EmbeddedResourcePath = $"{GetType().Namespace}.videosPage.html",
+            EnableInMainMenu = true,
+            MenuIcon = "download"
+        }
     ];
 }
 

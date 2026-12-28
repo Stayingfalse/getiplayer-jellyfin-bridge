@@ -23,6 +23,11 @@
                         <input id="LibraryFolder" type="text" is="emby-input" placeholder="/data/archive/tv" />
                         <div class="fieldDescription">If something moves downloads to another folder later, enter that folder as Jellyfin sees it. Favourites then follow the move. Leave empty if downloads stay where they are.</div>
                     </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="VideosUrl">Video downloader address</label>
+                        <input id="VideosUrl" type="url" is="emby-input" placeholder="http://metube:8081" />
+                        <div class="fieldDescription">MeTube's address, for the Video downloads page in the dashboard's menu. Leave empty if you don't use it.</div>
+                    </div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                         <span>Save</span>
                     </button>
@@ -40,6 +45,7 @@
                         page.querySelector('#BridgeUrl').value = config.BridgeUrl;
                         page.querySelector('#ApiKey').value = config.ApiKey;
                         page.querySelector('#LibraryFolder').value = config.LibraryFolder;
+                        page.querySelector('#VideosUrl').value = config.VideosUrl;
                         Dashboard.hideLoadingMsg();
                     });
                 });
@@ -51,6 +57,7 @@
                         config.BridgeUrl = page.querySelector('#BridgeUrl').value;
                         config.ApiKey = page.querySelector('#ApiKey').value;
                         config.LibraryFolder = page.querySelector('#LibraryFolder').value;
+                        config.VideosUrl = page.querySelector('#VideosUrl').value;
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });
                 });

@@ -94,6 +94,22 @@ To publish a new version, raise `<Version>` in the project file, run `plugin/pac
 as an update straight away. The address includes the branch name, which is also set in
 `package.sh`.
 
+### Videos from other sites
+
+Administrators can also download videos by pasting a link, on the "Video downloads" page in
+the dashboard's menu. [MeTube](https://github.com/alexta69/metube) does the downloading. Run it
+where only Jellyfin can reach it, because it has no login, and enter its address in the
+plugin's settings. These environment variables matter:
+
+```
+YTDL_OPTIONS={"updatetime": false, "impersonate": "chrome"}
+OUTPUT_TEMPLATE=%(title).120B [%(id)s].%(ext)s
+```
+
+The first gives files the date they were downloaded, and gets Dailymotion's higher qualities.
+The second stops a video being skipped because another has the same title. The videos don't
+get a library of their own yet.
+
 ## API
 
 Send the key as `X-Api-Key`. Everything is under `/api/v1`. Lists take `limit` (up to
@@ -123,4 +139,5 @@ be the one to authenticate people.
 prove bridge/t          # needs Mojolicious
 bridge/t/image.sh       # needs Docker; runs in the real image without a network
 plugin/t/server.sh      # needs Docker, jq and a Release build; real Jellyfin and bridge
+plugin/t/videos.sh      # the same, with a real MeTube
 ```

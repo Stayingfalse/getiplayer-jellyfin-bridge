@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Video downloads</title>
+</head>
+<body>
+    <div id="GetIplayerVideosPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Video downloads</h1>
+                <form id="GetIplayerVideosForm">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="VideoUrl">Link to a video or playlist</label>
+                        <input id="VideoUrl" type="url" is="emby-input" required autocomplete="off" placeholder="https://www.dailymotion.com/video/…" />
+                    </div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="VideoQuality">Quality</label>
+                        <select id="VideoQuality" is="emby-select">
+                            <option value="best">Best available</option>
+                            <option value="1080">Up to 1080p</option>
+                            <option value="720">Up to 720p</option>
+                            <option value="480">Up to 480p</option>
+                        </select>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="VideoLimit">Most videos to take from a playlist</label>
+                        <input id="VideoLimit" type="number" is="emby-input" required min="1" max="500" value="10" />
+                    </div>
+                    <button id="VideoAdd" is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Download</span>
+                    </button>
+                </form>
+                <p id="VideoMessage" role="status" style="overflow-wrap: anywhere"></p>
+                <div id="VideoList"></div>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var page = document.querySelector('#GetIplayerVideosPage');
+                var list = page.querySelector('#VideoList');
+                var message = page.querySelector('#VideoMessage');
+                var address = page.querySelector('#VideoUrl');
+                var button = page.querySelector('#VideoAdd');
+                var timer = null;
+                var visible = false;
+                var listFailed = false;
+                var shown = '';
+
+                function call(type, query, body) {
+                    var options = { type: type, url: ApiClient.getUrl('GetIplayer/Videos', query) };
+                    if (type === 'GET') {
+                        options.dataType = 'json';
+                    }
+                    if (body) {
+                        options.data = JSON.stringify(body);
+                        options.contentType = 'application/json';
+                    }
+                    return ApiClient.ajax(options);
+                }
+
+                // Failed calls reject with the response, whose "detail" says why.
+                function explain(error) {
+                    var unknown = 'Something went wrong. Check that Jellyfin is running, then try again.';
+                    if (!error || typeof error.json !== 'function') {
+                        return Promise.resolve(unknown);
+                    }
+                    return error.json().then(function (problem) { return problem.detail || unknown; }, function () { return unknown; });
+                }
+
+                function size(bytes) {
+                    return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB';
+                }
+
+                function state(video, kind) {
+                    if (kind === 'done') {
+                        return video.Status === 'finished'
+                            ? 'Downloaded' + (video.Size ? ', ' + size(video.Size) : '')
+                            : 'Failed: ' + (video.Error || video.msg || 'no reason given');
+                    }
+                    if (video.Status === 'downloading') {
+                        return 'Downloading' + (video.Percent ? ', ' + Math.round(video.Percent) + '%' : '')
+                            + (video.Eta ? ', about ' + (video.Eta < 90 ? Math.round(video.Eta) + ' seconds' : Math.round(video.Eta / 60) + ' minutes') + ' left' : '');
+                    }
+                    return video.Status === 'postprocessing' ? 'Finishing' : video.Status === 'preparing' ? 'Starting' : 'Waiting';
+                }
+
+                function action(label, video, run) {
+                    var link = document.createElement('button');
+                    link.type = 'button';
+                    link.className = 'raised emby-button';
+                    link.textContent = label;
+                    link.setAttribute('aria-label', label + ': ' + (video.Title || video.Url));
+                    link.addEventListener('click', function () {
+                        link.disabled = true;
+                        run().then(function () { message.textContent = ''; }, function (error) {
+                            return explain(error).then(function (text) { message.textContent = text; });
+                        }).then(function () {
+                            shown = '';
+                            refresh();
+                        });
+                    });
+                    return link;
+                }
+
+                // Titles come from other sites, so they are only ever set as text.
+                function row(video, kind) {
+                    var item = document.createElement('div');
+                    item.className = 'paperList';
+                    item.style.cssText = 'padding: 1em; margin: 0 0 .7em; overflow-wrap: anywhere';
+                    var title = document.createElement('div');
+                    title.textContent = video.Title || video.Url;
+                    var status = document.createElement('div');
+                    status.className = 'fieldDescription';
+                    status.textContent = state(video, kind);
+                    item.append(title, status);
+                    if (kind !== 'done' && video.Status === 'downloading') {
+                        var bar = document.createElement('progress');
+                        bar.max = 100;
+                        bar.value = video.Percent || 0;
+                        bar.style.width = '100%';
+                        bar.setAttribute('aria-label', 'Progress of ' + (video.Title || video.Url));
+                        item.append(bar);
+                    }
+                    var remove = function () { return call('DELETE', { url: video.Url, done: kind === 'done' }); };
+                    if (kind === 'done' && video.Status !== 'finished') {
+                        item.append(action('Try again', video, function () {
+                            return remove().then(function () { return add(video.Url, video.Quality || 'best', 1); });
+                        }));
+                    }
+                    item.append(action(kind === 'done' ? 'Remove from list' : 'Cancel', video, remove));
+                    return item;
+                }
+
+                function add(url, quality, limit) {
+                    return call('POST', null, { Url: url, Quality: quality, Limit: limit });
+                }
+
+                function show(videos) {
+                    // Redrawing would take the focus off a button, so only do it for a change.
+                    var now = JSON.stringify(videos);
+                    if (now === shown) {
+                        return;
+                    }
+                    shown = now;
+                    list.textContent = '';
+                    [['Downloading', videos.Queue.concat(videos.Pending), 'queue'], ['Finished', videos.Done.slice().reverse(), 'done']].forEach(function (group) {
+                        if (group[1].length) {
+                            var heading = document.createElement('h2');
+                            heading.textContent = group[0];
+                            list.append(heading);
+                            group[1].forEach(function (video) { list.append(row(video, group[2])); });
+                        }
+                    });
+                    if (!list.firstChild) {
+                        list.textContent = 'Nothing has been downloaded yet.';
+                    }
+                }
+
+                function refresh() {
+                    clearTimeout(timer);
+                    if (!visible) {
+                        return;
+                    }
+                    call('GET').then(function (videos) {
+                        show(videos);
+                        if (listFailed) {
+                            listFailed = false;
+                            message.textContent = '';
+                        }
+                        return videos.Queue.length ? 2000 : 10000;
+                    }, function (error) {
+                        listFailed = true;
+                        return explain(error).then(function (text) {
+                            message.textContent = text;
+                            return 10000;
+                        });
+                    }).then(function (wait) {
+                        clearTimeout(timer);
+                        if (visible) {
+                            timer = setTimeout(refresh, wait);
+                        }
+                    });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    visible = true;
+                    shown = '';
+                    refresh();
+                });
+
+                page.addEventListener('pagehide', function () {
+                    visible = false;
+                    clearTimeout(timer);
+                });
+
+                page.querySelector('#GetIplayerVideosForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    if (button.disabled) {
+                        return;
+                    }
+                    button.disabled = true;
+                    message.textContent = 'Looking up the video…';
+                    add(address.value, page.querySelector('#VideoQuality').value, Number(page.querySelector('#VideoLimit').value)).then(function () {
+                        address.value = '';
+                        message.textContent = 'Added.';
+                    }, function (error) {
+                        return explain(error).then(function (text) { message.textContent = text; });
+                    }).then(function () {
+                        button.disabled = false;
+                        refresh();
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
