@@ -1,0 +1,49 @@
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Common.Plugins;
+using MediaBrowser.Controller;
+using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Model.Plugins;
+using MediaBrowser.Model.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Jellyfin.Plugin.GetIplayer;
+
+public class PluginConfiguration : BasePluginConfiguration
+{
+    public string BridgeUrl { get; set; } = string.Empty;
+
+    public string ApiKey { get; set; } = string.Empty;
+}
+
+public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
+{
+    public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer)
+        : base(applicationPaths, xmlSerializer)
+    {
+        Instance = this;
+    }
+
+    public static Plugin? Instance { get; private set; }
+
+    public override string Name => "get_iplayer";
+
+    public override string Description => "Browse BBC iPlayer and request downloads through get_iplayer.";
+
+    public override Guid Id => Guid.Parse("7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21");
+
+    public IEnumerable<PluginPageInfo> GetPages() =>
+    [
+        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{GetType().Namespace}.configPage.html" }
+    ];
+}
+
+public class ServiceRegistrator : IPluginServiceRegistrator
+{
+    public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
+    {
+        serviceCollection.AddSingleton<BridgeClient>();
+        serviceCollection.AddSingleton<IChannel, IplayerChannel>();
+        serviceCollection.AddHostedService<FavouriteRequests>();
+    }
+}

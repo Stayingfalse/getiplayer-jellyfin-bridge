@@ -5,13 +5,13 @@ Lets Jellyfin users find BBC programmes and have get_iplayer download them.
 | Part | Status |
 | --- | --- |
 | `bridge/`: JSON API that runs beside get_iplayer | Working |
-| Jellyfin plugin (Jellyfin 12, .NET 10) | Not started |
+| `plugin/`: Jellyfin 12.4 plugin (.NET 10) | Trial: browse and request |
 
 You need a UK IP address and a TV Licence to download from BBC iPlayer.
 
 ## How it fits together
 
-The Jellyfin plugin will call the bridge, and the bridge drives get_iplayer through
+The Jellyfin plugin calls the bridge, and the bridge drives get_iplayer through
 its command line. get_iplayer's own queue and history remain the source of truth, so
 its web UI keeps working. The bridge adds who asked for what.
 
@@ -46,6 +46,29 @@ The API key is generated on first start in `/config/jellyfin-bridge/api_key`.
 | `BRIDGE_DOWNLOADS` | `/downloads` | get_iplayer's output folder; paths are reported relative to it |
 | `BRIDGE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `fatal` |
 
+## The Jellyfin plugin
+
+It adds a "BBC iPlayer" channel, arranged by BBC channel and then show. Any user who can
+see it can add a programme to their favourites to request it. Removing the favourite
+withdraws the request, unless the download has already started.
+
+- If the bridge can't take a request, the favourite is cleared and the reason is logged.
+- A download that fails later keeps its favourite, because get_iplayer retries it.
+- Programmes can't be played from the channel. Watch them in your library once downloaded.
+- Favouriting a whole show does nothing yet.
+- Jellyfin caches listings for three hours. The first visit to a big BBC channel is slow
+  while Jellyfin saves its shows.
+
+Build it with the .NET 10 SDK:
+
+```shell
+dotnet build -c Release plugin/Jellyfin.Plugin.GetIplayer
+```
+
+Copy `Jellyfin.Plugin.GetIplayer.dll` from `bin/Release/net10.0` into its own folder in
+Jellyfin's `plugins` folder and restart Jellyfin. Then enter the bridge's address and API
+key in the plugin's settings. The channel stays hidden until both are set.
+
 ## API
 
 Send the key as `X-Api-Key`. Everything is under `/api/v1`. Lists take `limit` (up to
@@ -74,4 +97,5 @@ be the one to authenticate people.
 ```shell
 prove bridge/t          # needs Mojolicious
 bridge/t/image.sh       # needs Docker; runs in the real image without a network
+plugin/t/server.sh      # needs Docker, jq and a Release build; real Jellyfin and bridge
 ```
