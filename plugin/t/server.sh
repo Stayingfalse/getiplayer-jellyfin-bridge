@@ -99,6 +99,10 @@ api POST "/Plugins/$plugin/Configuration" "{\"BridgeUrl\":\"http://$bridge:1936/
 api POST /System/Configuration "$(api GET /System/Configuration | jq -c '.LibraryMonitorDelay = 2')"
 api POST "/Library/VirtualFolders?name=TV&collectionType=tvshows&paths=/data/archive/tv&paths=/data/iplayer&refreshLibrary=true" '{"LibraryOptions":{}}'
 
+films_folder() { docker exec -u abc "$id" sh -c "mkdir -p $1/Films && echo x >$1/Films/about-this-folder.txt"; }
+films_folder /data/iplayer
+films_folder /data/archive/tv
+
 # Everything below runs as an ordinary user.
 ann=$(api POST /Users/New '{"Name":"ann","Password":"test-password"}' | jq -r .Id)
 auth=$(login ann)
@@ -164,6 +168,28 @@ docker exec -u abc "$id" mkdir -p "/data/archive/tv/${file%/*}"
 docker exec -u abc "$id" mv "/data/iplayer/$file" "/data/archive/tv/$file"
 tries=240 eventually "the archived copy gets the favourite" "\"/data/archive/tv/$file\",true]" in_library
 eventually "and the request is closed" '"total":0' bridge_api /requests
+
+# Films have a library of their own, on folders inside the TV library's.
+libraries() { token=$admin_token api GET /Library/VirtualFolders | jq -c '.[] | [.Name, .CollectionType, (.Locations | length)]'; }
+eventually "films get a library, with the archive in it" '["Films","movies",2]' libraries
+film=$(named 'Paddington 2' <<<"$top")
+file='Films/Paddington 2/Paddington 2 b0000004.mp4'
+api POST "/UserFavoriteItems/$film?userId=$user" >/dev/null
+eventually "a film can be requested" '"pid":"b0000004"' bridge_api /requests
+finish b0000004 'x' "$file" ''
+put "/data/iplayer/$file"
+links=/config/data/data/get_iplayer-films
+films() { api GET "/Items?userId=$user&recursive=true&includeItemTypes=Movie&fields=Path" | jq -c '.Items[] | [.Name, .Path, .UserData.IsFavorite]'; }
+tries=700 eventually "it is a film in the library, with the favourite, though online lookups fail" "[\"Paddington 2\",\"$links/data_iplayer_$file\",true]" films
+docker exec -u abc "$id" sh -c "mkdir -p '/data/archive/tv/${file%/*}' && mv '/data/iplayer/$file' '/data/archive/tv/$file'"
+tries=700 eventually "and so is the archived copy" "[\"Paddington 2\",\"$links/data_archive_tv_$file\",true]" films
+token=$admin_token
+api POST /Library/Refresh
+sleep 8
+shows=$(api GET "/Items?recursive=true&includeItemTypes=Series,Episode&fields=Path" | jq -c '[.Items[] | [.Name, .Path]]')
+check "the TV library still has its shows" "$shows" "Old_Show"
+check "but not the films" "$(grep -c Films <<<"$shows" || true)" 0
+token=$ann_token
 
 # Removing the favourite before it is archived.
 tea=$(named 'S03E05 The Café & Tea Badge' <<<"$programmes")

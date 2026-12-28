@@ -8,15 +8,19 @@ use Encode      qw(decode encode);
 use Fcntl       qw(O_WRONLY O_CREAT O_EXCL);
 use Mojo::File  qw(path);
 use Mojo::JSON  qw(decode_json encode_json true false);
+use Mojo::Promise;
 use Mojo::Util  qw(secure_compare);
 use POSIX       ();
 
-my $VERSION = '0.1.1';
+my $VERSION = '0.2.0';
 
 my $PROFILE    = path($ENV{GETIPLAYER_PROFILE}   || '/config/.get_iplayer');
 my $STATE_DIR  = path($ENV{BRIDGE_STATE_DIR}     || '/config/jellyfin-bridge');
 my $DOWNLOADS  = ($ENV{BRIDGE_DOWNLOADS}         || '/downloads') =~ s{/+$}{}r;
 my $GETIPLAYER = $ENV{BRIDGE_GETIPLAYER}         || '/app/get_iplayer/get_iplayer';
+my $FILMS      = 'Films';    # The plugin looks for this folder by name.
+my $PROGRAMMES = $ENV{BRIDGE_PROGRAMMES_URL}     || 'https://www.bbc.co.uk/programmes';
+my $SETTLE     = $ENV{BRIDGE_SETTLE_SECONDS}     || 300;
 my $TICK       = $ENV{BRIDGE_TICK_SECONDS}       || 10;
 
 # The same "Series 3" suffix get_iplayer strips to make <nameshort>.
@@ -147,6 +151,70 @@ sub cli_p (@args) {
   });
 }
 
+my $active;    # PID being downloaded by the bridge
+
+# --- Films -------------------------------------------------------------------
+# Films get a folder of their own, because Jellyfin needs a separate library for them.
+
+# Made in advance, and not left empty: Jellyfin can only add folders that exist, and skips
+# empty ones. The fixed date keeps anything that copies the downloads from copying it again.
+sub make_films_folder {
+  return unless -d $DOWNLOADS;
+  my $about = path($DOWNLOADS, $FILMS)->make_path->child('about-this-folder.txt');
+  return if -e $about;
+  $about->spew("Films from iPlayer are saved here. This file keeps the folder from being empty.\n");
+  utime 1_700_000_000, 1_700_000_000, $about;
+}
+eval { make_films_folder(); 1 } or app->log->error("Could not make the films folder: $@");
+
+app->ua->connect_timeout(5)->request_timeout(10)->max_redirects(3);
+
+# The index doesn't say what is a film, but the BBC's programme page does.
+sub is_film_p ($prog) {
+  return Mojo::Promise->resolve(0) if $prog->{type} ne 'tv';
+  return app->ua->get_p("$PROGRAMMES/$prog->{pid}.json")->then(sub ($tx) {
+    my $programme = ($tx->result->is_success && $tx->res->json('/programme')) || die 'HTTP ' . $tx->res->code . "\n";
+    return scalar grep { ($_->{key} // '') eq 'films' } @{$programme->{categories} // []};
+  })->catch(sub ($err) {
+    app->log->error("Could not check whether $prog->{pid} is a film: $err");
+    return 0;
+  });
+}
+
+# get_iplayer keeps these with the queued download, so its hourly retries use them too.
+sub film_options {
+  my $title = '<nameshort>< - episodeshort>';
+  return ('--output-tv', "$DOWNLOADS/$FILMS", '--subdir', '--subdir-format', $title,
+    '--file-prefix', "$title <pid>", '--whitespace');
+}
+
+# Films that came another way, such as get_iplayer's own web page, are moved afterwards.
+# Not straight away, because get_iplayer adds tags and subtitles after recording a download
+# as finished. Not after most of a day either, when something may be archiving them.
+sub move_films {
+  return if $active || pvr_running();
+  for my $entry (values %{history()}) {
+    next unless ($entry->{type} // '') eq 'tv' && ($entry->{categories} // '') =~ /(?:^|,)Films(?:,|$)/;
+    my $age = time - ($entry->{timeadded} || 0);
+    next if $age < $SETTLE || $age > 20 * 3600 || $state->{moved}{$entry->{pid}};
+    my $from = path(encode('UTF-8', $entry->{filename} // ''));
+    next if $from !~ m{^\Q$DOWNLOADS\E/(?!\Q$FILMS\E/)} || !-f $from;
+
+    my $title = join ' - ', grep { length && $_ ne '-' } map { $_ // '' } @$entry{qw(name episode)};
+    $title = substr($title =~ s{[\s/\\:*?"<>|\x00-\x1f]+}{ }gr =~ s/^[\s.]+|[\s.]+$//gr, 0, 80) || $entry->{pid};
+    my ($stem, $ext) = $from->basename =~ /^(.*)(\.[^.]+)$/ or next;
+    my $to = path($DOWNLOADS, $FILMS, encode('UTF-8', $title))->make_path;
+    my $name = encode('UTF-8', "$title $entry->{pid}");
+    next if -e $to->child("$name$ext");
+    rename $from, $to->child("$name$ext") or die "Cannot move $from: $!\n";
+    rename $from->sibling("$stem.srt"), $to->child("$name.srt") if -e $from->sibling("$stem.srt");
+    rmdir $from->dirname;    # Only if nothing else is in it.
+    $state->{moved}{$entry->{pid}} = "$FILMS/$title/$title $entry->{pid}$ext";
+    save_state();
+    app->log->info("Moved $entry->{pid} to the films folder");
+  }
+}
+
 sub failure_reason ($log) {
   return 'The BBC refused the download because this server does not appear to be in the UK'
     if $log =~ /outside the UK/;
@@ -154,8 +222,6 @@ sub failure_reason ($log) {
     $log =~ /^(?:WARNING|ERROR): (.+)$/mg;
   return @lines ? substr($lines[-1], 0, 300) : 'get_iplayer could not download this programme';
 }
-
-my $active;    # PID being downloaded by the bridge
 
 # New requests start straight away instead of waiting for the hourly PVR run.
 # A failed one is left queued, so the hourly run retries it.
@@ -228,6 +294,7 @@ sub programme_view ($prog) {
 
 sub history_view ($entry) {
   my $file = $entry->{filename} // '';
+  my $moved = $state->{moved}{$entry->{pid}};
   return {
     pid          => $entry->{pid},
     type         => $entry->{type},
@@ -242,7 +309,7 @@ sub history_view ($entry) {
     thumbnail    => text($entry->{thumbnail}),
     completed_at => number($entry->{timeadded}),
     # Relative, because Jellyfin sees the same tree under another path.
-    path => $file =~ s{^\Q$DOWNLOADS\E/+}{} ? $file : undef,
+    path => $moved // ($file =~ s{^\Q$DOWNLOADS\E/+}{} ? $file : undef),
   };
 }
 
@@ -411,7 +478,9 @@ $api->post('/requests' => sub ($c) {
   return $record->() if $status;
 
   $c->render_later;
-  cli_p('--pvr-queue', '--pid', $pid, '--type', $prog->{type})->then(sub ($output) {
+  is_film_p($prog)->then(sub ($film) {
+    return cli_p('--pvr-queue', '--pid', $pid, '--type', $prog->{type}, $film ? film_options() : ());
+  })->then(sub ($output) {
     return $record->() if -e queue_file($pid);
     app->log->error("get_iplayer did not queue $pid: $output");
     $c->fail(502, 'get_iplayer did not accept the request');
@@ -495,6 +564,9 @@ $api->delete('/follows/:id' => sub ($c) {
 
 any '/*whatever' => {whatever => ''} => sub ($c) { $c->fail(404, 'Not found') };
 
-Mojo::IOLoop->recurring($TICK => sub { start_next() });
+Mojo::IOLoop->recurring($TICK => sub {
+  start_next();
+  eval { move_films(); 1 } or app->log->error("Could not move a film: $@");
+});
 
 app->start;

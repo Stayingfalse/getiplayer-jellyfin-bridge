@@ -46,6 +46,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<BridgeClient>();
+        serviceCollection.AddSingleton<FilmFolders>();
         serviceCollection.AddSingleton<IChannel, IplayerChannel>();
         serviceCollection.AddHostedService<FavouriteRequests>();
         serviceCollection.AddHostedService<FinishedDownloads>();

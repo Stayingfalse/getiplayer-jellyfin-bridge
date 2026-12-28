@@ -21,6 +21,9 @@ its web UI keeps working. The bridge adds who asked for what.
   episode in the index that hasn't been downloaded yet.
 - get_iplayer does one run at a time. An hourly run that comes round during a bridge
   download is skipped until the next hour.
+- Films are saved in `Films/<title>/` inside the output folder. The BBC's programme page
+  says what is a film. If it can't be reached, or a film came from get_iplayer's own web
+  page, the bridge moves the film there about five minutes after it has downloaded.
 - A programme already in get_iplayer's history counts as completed, even if its file
   has since been deleted. The bridge won't download it again.
 
@@ -59,6 +62,11 @@ withdraws the request, unless the download has already started.
   favourite for everyone who asked, and clears the favourite in the channel. If it is moved
   to the final folder later, the favourite follows it there.
   Shows downloaded by following aren't made favourites.
+- Films get a library of their own, called Films. The plugin sets it up when it sees the
+  bridge's `Films` folder in a library, and adds the one in the final folder when that
+  appears. Its paths are links in Jellyfin's data folder, because Jellyfin doesn't allow a
+  library folder inside another one. You can rename the library. If you delete it, it stays
+  deleted; delete `data/get_iplayer-films` in Jellyfin's config folder to get it back.
 - Playing a programme in the channel shows a short video saying where its download has got
   to and what to do. Watch the programme itself in your library once downloaded.
   `plugin/notices.js` makes the videos.

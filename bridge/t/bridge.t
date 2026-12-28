@@ -2,20 +2,37 @@ use Mojo::Base -strict, -signatures;
 use utf8;
 
 use Mojo::File qw(curfile path tempdir);
-use Mojo::JSON qw(decode_json);
+use Mojo::JSON qw(decode_json true);
+use Mojo::Server::Daemon;
+use Mojolicious;
 use Test::Mojo;
 use Test::More;
 
 my $dir     = tempdir;
 my $profile = $dir->child('profile')->make_path;
 my $KEY     = 'test-key-0123456789';
+my $downloads = $dir->child('downloads')->make_path;
+
+# Stands in for the BBC's programme pages.
+my $bbc = Mojolicious->new;
+$bbc->log->level('fatal');
+my %categories = (b0000001 => [{key => 'animation'}], b0000006 => [{key => 'animation'}, {key => 'films'}]);
+$bbc->routes->get('/:pid' => [format => ['json']] => sub ($c) {
+  my $found = $categories{$c->param('pid')} or return $c->render(json => {}, status => 404);
+  $c->render(json => {programme => {categories => $found}});
+});
+my $daemon = Mojo::Server::Daemon->new(app => $bbc, listen => ['http://127.0.0.1'], silent => 1)->start;
+
 %ENV = (
   %ENV,
   GETIPLAYER_PROFILE  => "$profile",
   BRIDGE_STATE_DIR    => $dir->child('state')->to_string,
   BRIDGE_GETIPLAYER   => curfile->sibling('bin', 'get_iplayer')->to_string,
   BRIDGE_API_KEY      => $KEY,
+  BRIDGE_DOWNLOADS    => "$downloads",
+  BRIDGE_PROGRAMMES_URL => 'http://127.0.0.1:' . $daemon->ports->[0],
   BRIDGE_TICK_SECONDS => 0.1,
+  BRIDGE_SETTLE_SECONDS => 60,
   BRIDGE_LOG_LEVEL    => 'fatal',
   FAKE_SECONDS        => 0.3,
 );
@@ -27,6 +44,7 @@ $profile->child('tv.cache')->spew(<<'CACHE', 'UTF-8');
 3|tv|Panorama|A Report|||b0000003|BBC One|2026-12-22T10:00:00Z|1800000000|1800|News|||1|
 4|tv|Beyoncé (Live)|At Home|||b0000004|BBC One|2026-12-19T10:00:00Z|1800000000|1800|Music|||1|
 5|tv|Newsnight|Monday|||b0000005|BBC Two|2026-12-18T10:00:00Z|1800000000|1800|News|||1|
+6|tv|Paddington 2|-|||b0000006|BBC Three|2026-12-17T10:00:00Z|1800000000|6000|Bear|||1|
 CACHE
 
 my $t = Test::Mojo->new(curfile->dirname->sibling('bridge.pl'));
@@ -52,18 +70,18 @@ sub wait_for ($pid, $status) {
 }
 
 subtest 'authentication' => sub {
-  $t->get_ok('/api/v1/health')->status_is(200)->json_is('/ok', 1);
+  $t->get_ok('/api/v1/health')->status_is(200)->json_is('/ok', true);
   $t->get_ok('/api/v1/status')->status_is(401);
   $t->get_ok('/api/v1/status' => {'X-Api-Key' => 'wrong'})->status_is(401);
   $t->post_ok('/api/v1/requests' => json => {pid => 'b0000001', user => $ANN})->status_is(401);
   $t->ua->on(start => sub ($ua, $tx) { $tx->req->headers->header('X-Api-Key' => $KEY) });
-  $t->get_ok('/api/v1/status')->status_is(200)->json_is('/index/tv/programmes', 5)->json_is('/downloading', undef);
+  $t->get_ok('/api/v1/status')->status_is(200)->json_is('/index/tv/programmes', 6)->json_is('/downloading', undef);
   $t->get_ok('/api/v1/nothing')->status_is(404)->json_is('/error', 'Not found');
 };
 
 subtest 'browsing' => sub {
-  $t->get_ok('/api/v1/programmes')->status_is(200)->json_is('/total', 5)->json_is('/programmes/0/pid', 'b0000003');
-  $t->get_ok('/api/v1/programmes?limit=2&offset=4')->json_is('/total', 5)->json_is('/programmes/1', undef);
+  $t->get_ok('/api/v1/programmes')->status_is(200)->json_is('/total', 6)->json_is('/programmes/0/pid', 'b0000003');
+  $t->get_ok('/api/v1/programmes?limit=2&offset=5')->json_is('/total', 6)->json_is('/programmes/1', undef);
   $t->get_ok('/api/v1/programmes?q=duggee+tidy')->json_is('/total', 1)
     ->json_is('/programmes/0/show', 'Hey Duggee')->json_is('/programmes/0/season', 3)->json_is('/programmes/0/number', 4)
     ->json_is('/programmes/0/seconds', 420)->json_is('/programmes/0/status', undef);
@@ -73,7 +91,7 @@ subtest 'browsing' => sub {
   $t->get_ok('/api/v1/programmes?type=../x')->status_is(400);
   $t->get_ok('/api/v1/programmes/b0000003')->json_is('/show', 'Panorama')->json_is('/season', undef);
   $t->get_ok('/api/v1/programmes/zzzzzzzz')->status_is(404);
-  $t->get_ok('/api/v1/shows')->json_is('/total', 4)->json_is('/shows/1', {
+  $t->get_ok('/api/v1/shows')->json_is('/total', 5)->json_is('/shows/1', {
     show => 'Hey Duggee', episodes => 2, latest => '2026-12-21T10:00:00Z', channel => 'CBeebies', thumbnail => undef,
   });
   $t->get_ok('/api/v1/channels')->json_is('/channels/0', {channel => 'BBC One', programmes => 2});
@@ -123,11 +141,47 @@ subtest 'failures are explained and can be retried' => sub {
   wait_for('b0000002', 'completed');
 };
 
+subtest 'films go in their own folder' => sub {
+  ok -s $downloads->child('Films', 'about-this-folder.txt'), 'made in advance, and not empty';
+  $profile->child('pvr_lock')->spew($$);    # Keeps requests in the queue.
+  ask('b0000006', $ANN)->status_is(202);
+  like $profile->child('pvr', 'ONCE_b0000006')->slurp, qr{^output-tv \Q$downloads\E/Films$}m, 'a film';
+  ask('b0000004', $ANN)->status_is(202);
+  unlike $profile->child('pvr', 'ONCE_b0000004')->slurp, qr/output/, 'the BBC has no page for it';
+  $t->delete_ok("/api/v1/requests/$_?user=ann1")->status_is(204) for qw(b0000004 b0000006);
+  $profile->child('pvr_lock')->remove;
+};
+
+subtest 'films that came another way are moved' => sub {
+  my $record = sub ($pid, $name, $episode, $age, $categories) {
+    my $folder = $downloads->child($pid)->make_path;
+    $folder->child("$pid.$_")->spew('x') for qw(mp4 srt);
+    my $history = $profile->child('download_history');
+    $history->spew(($history->slurp) . Mojo::Util::encode('UTF-8', join('|', $pid, $name, $episode, 'tv', time - $age, 'hd',
+      "$folder/$pid.mp4", 'original', 1, 'd', 'BBC One', $categories, ('') x 5) . "|\n"));
+  };
+  $record->('f0000001', 'Amélie: 50/50?', '-', 100, 'Drama,Films');
+  $record->('f0000002', 'Too New', '-', 5, 'Films');
+  $record->('f0000003', 'Filmsy', '-', 100, 'Factual,Films & TV');
+  $record->('f0000004', 'Old', '-', 90000, 'Films');
+  $downloads->child('f0000001', 'keep.txt')->spew('x');
+  Mojo::IOLoop->timer(0.5 => sub { Mojo::IOLoop->stop });
+  Mojo::IOLoop->start;
+  my $title = 'Amélie 50 50';
+  my $moved = $downloads->child('Films', Mojo::Util::encode('UTF-8', $title));
+  ok -e $moved->child(Mojo::Util::encode('UTF-8', "$title f0000001.$_")), "$_ moved" for qw(mp4 srt);
+  ok -e $downloads->child('f0000001', 'keep.txt'), 'other files are left alone';
+  ok -e $downloads->child($_, "$_.mp4"), "$_ is left alone" for qw(f0000002 f0000003 f0000004);
+  my %paths = map { $_->{pid} => $_->{path} } @{$t->ua->get('/api/v1/history')->res->json('/history')};
+  is $paths{f0000001}, "Films/$title/$title f0000001.mp4", 'reported where it is now';
+  is $paths{f0000002}, 'f0000002/f0000002.mp4', 'others as before';
+};
+
 subtest 'waits for a PVR run started elsewhere' => sub {
   mode('ok');
   $profile->child('pvr_lock')->spew($$);
   ask('b0000003', $ANN)->status_is(202)->json_is('/status', 'queued');
-  $t->get_ok('/api/v1/status')->json_is('/pvr_running', 1);
+  $t->get_ok('/api/v1/status')->json_is('/pvr_running', true);
   Mojo::IOLoop->timer(0.5 => sub { Mojo::IOLoop->stop });
   Mojo::IOLoop->start;
   is runs('b0000003'), 0, 'nothing started';

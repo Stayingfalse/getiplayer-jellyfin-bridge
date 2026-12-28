@@ -13,6 +13,7 @@ namespace Jellyfin.Plugin.GetIplayer;
 /// </summary>
 public class FinishedDownloads(
     BridgeClient bridge,
+    FilmFolders films,
     ILibraryManager libraryManager,
     ILibraryMonitor libraryMonitor,
     IUserDataManager userDataManager,
@@ -23,6 +24,8 @@ public class FinishedDownloads(
 
     // Longer than Jellyfin waits before acting on a change, because asking again restarts its wait.
     private static readonly TimeSpan _retryScan = TimeSpan.FromMinutes(10);
+
+    private static readonly TimeSpan _refreshWait = TimeSpan.FromMinutes(2);
 
     private readonly Dictionary<string, DateTime> _scanned = [];
     private readonly HashSet<(string File, Guid UserId)> _favourited = [];
@@ -59,6 +62,8 @@ public class FinishedDownloads(
 
     private async Task CheckAsync(CancellationToken cancellationToken)
     {
+        await films.AddNewAsync().ConfigureAwait(false);
+
         var final = Plugin.Instance?.Configuration.LibraryFolder?.Trim().TrimEnd('/') ?? string.Empty;
         var folders = libraryManager.GetVirtualFolders().SelectMany(f => f.Locations).Select(l => l.TrimEnd('/')).ToList();
         if (final.Length > 0)
@@ -94,7 +99,7 @@ public class FinishedDownloads(
 
     private async Task HandleAsync(BridgeRequest request, List<string> files, string final, CancellationToken cancellationToken)
     {
-        var copies = files.Select(file => (File: file, Item: InLibrary(file))).Where(c => c.Item is not null).ToList();
+        var copies = files.Select(file => (File: file, Item: InLibrary(films.InLibrary(file)))).Where(c => c.Item is not null).ToList();
         if (copies.Count == 0)
         {
             return;
@@ -118,11 +123,11 @@ public class FinishedDownloads(
             var done = moved;
             if (userManager.GetUserById(userId) is { } user)
             {
-                // The favourite leaves the channel once a copy has it, so its absence there and
-                // on the copy means that the user has removed it since.
+                // Seen with the favourite before and without it now, so the user has removed it.
+                // A copy not seen before is new, or has been moved, and should get it.
                 var waiting = programme is not null && userDataManager.GetUserData(user, programme)?.IsFavorite == true;
                 if (!waiting && !moved && copies.All(c => userDataManager.GetUserData(user, c.Item!)?.IsFavorite != true)
-                    && (programme is not null || _favourited.Contains((copies[0].File, userId))))
+                    && copies.Any(c => _favourited.Contains((c.File, userId))))
                 {
                     done = true;
                 }
@@ -161,8 +166,9 @@ public class FinishedDownloads(
     private BaseItem? InLibrary(string file)
     {
         // Until its first refresh an item can change the keys that its favourites are stored under.
+        // Jellyfin doesn't record one while its online lookups fail, so don't wait for long.
         var item = Live(libraryManager.FindByPath(file, false));
-        if (item is not null && item.DateLastRefreshed != default)
+        if (item is not null && (item.DateLastRefreshed != default || DateTime.UtcNow - item.DateLastSaved > _refreshWait))
         {
             _scanned.Remove(file);
             return item;

@@ -10,6 +10,7 @@ my @search;
 while (@ARGV) {
   my $arg = shift @ARGV;
   if    ($arg eq '--pvr-queue') { $opt{queue} = 1 }
+  elsif ($arg =~ /^--(subdir|whitespace)$/) { $opt{$1} = 1 }
   elsif ($arg =~ /^--(.+)/)     { $opt{$1} = shift @ARGV }
   else                          { push @search, $arg }
 }
@@ -21,7 +22,7 @@ sub save {
   print $fh "$_\n" for @lines;
 }
 
-if ($opt{queue}) { save("ONCE_$opt{pid}", "pid $opt{pid}", "type $opt{type}") }
+if ($opt{queue}) { save("ONCE_$opt{pid}", "pid $opt{pid}", "type $opt{type}", map { defined $opt{$_} ? "$_ $opt{$_}" : () } qw(output-tv subdir-format)) }
 elsif ($opt{'pvr-add'}) { save($opt{'pvr-add'}, "type $opt{type}", "search0 $search[0]") }
 elsif (my $name = $opt{'pvr-single'}) {
   open my $calls, '>>', "$profile/calls" or die $!;
@@ -42,6 +43,6 @@ elsif (my $name = $opt{'pvr-single'}) {
   my ($pid) = $name =~ /ONCE_(.+)/;
   open my $history, '>>', "$profile/download_history" or die $!;
   print $history join('|', $pid, 'Hey Duggee: Series 3', 'The Tidy Up Badge', 'tv', time, 'hlsfhd1',
-    "/downloads/Hey_Duggee/$pid.mp4", ('') x 8, 4, 3), "|\n";
+    "$ENV{BRIDGE_DOWNLOADS}/Hey_Duggee/$pid.mp4", ('') x 8, 4, 3), "|\n";
   unlink "$profile/pvr/$name";
 }
