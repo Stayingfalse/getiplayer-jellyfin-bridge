@@ -24,6 +24,8 @@ public record BridgeUser(string Id, string Name);
 
 public record BridgeRequest(string Pid, string Status, string? Path, IReadOnlyList<BridgeUser> Users);
 
+public record BridgeDownload(string Pid);
+
 public record BridgeFollow(string Id, string Type, string Show);
 
 /// <summary>Calls the bridge that runs beside get_iplayer.</summary>
@@ -42,8 +44,23 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
     /// <summary>Gets where a programme's download has got to, or null if nobody has asked for it.</summary>
     public async Task<string?> GetStatusAsync(string pid, CancellationToken cancellationToken)
     {
-        using var body = await GetAsync($"programmes/{Uri.EscapeDataString(pid)}", cancellationToken).ConfigureAwait(false);
-        return body.Deserialize<BridgeProgramme>(JsonSerializerOptions.Web)?.Status;
+        try
+        {
+            using var body = await GetAsync($"programmes/{Uri.EscapeDataString(pid)}", cancellationToken).ConfigureAwait(false);
+            return body.Deserialize<BridgeProgramme>(JsonSerializerOptions.Web)?.Status;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // It has left iPlayer's listings, but may have been downloaded before that.
+            var history = await GetAllAsync<BridgeDownload>("history", string.Empty, cancellationToken).ConfigureAwait(false);
+            if (history.Any(d => d.Pid == pid))
+            {
+                return "completed";
+            }
+
+            var requests = await GetRequestsAsync(cancellationToken).ConfigureAwait(false);
+            return requests.FirstOrDefault(r => r.Pid == pid)?.Status;
+        }
     }
 
     public Task<IReadOnlyList<BridgeRequest>> GetRequestsAsync(CancellationToken cancellationToken) =>

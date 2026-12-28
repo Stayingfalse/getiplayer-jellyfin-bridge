@@ -8,12 +8,12 @@
     "category": "Channels",
     "versions": [
       {
-        "version": "0.4.0.0",
+        "version": "0.5.0.0",
         "changelog": "https://github.com/Stayingfalse/getiplayer-jellyfin-bridge/commits/claude/youthful-sagan-s6zne2/plugin",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/claude/youthful-sagan-s6zne2/plugin/dist/get_iplayer_0.4.0.0.zip",
-        "checksum": "4bdb45b7492dd090c75b849e40debfe5",
-        "timestamp": "2026-12-28T15:03:05Z"
+        "sourceUrl": "https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/claude/youthful-sagan-s6zne2/plugin/dist/get_iplayer_0.5.0.0.zip",
+        "checksum": "3dbd6d6dc527946a3e74796f8dd9ae3f",
+        "timestamp": "2026-12-28T15:46:14Z"
       }
     ]
   }

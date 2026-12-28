@@ -1,13 +1,15 @@
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.GetIplayer;
 
 /// <summary>
-/// Gets finished requests into the library, then moves each requester's favourite from
-/// the iPlayer channel to the library's copy.
+/// Gets finished requests into the library, then moves each requester's favourite from the
+/// iPlayer channel to the library's copy. When something moves downloads to another folder
+/// later, the request stays open until the moved copy has the favourite too.
 /// </summary>
 public class FinishedDownloads(
     BridgeClient bridge,
@@ -23,6 +25,8 @@ public class FinishedDownloads(
     private static readonly TimeSpan _retryScan = TimeSpan.FromMinutes(10);
 
     private readonly Dictionary<string, DateTime> _scanned = [];
+    private readonly HashSet<(string File, Guid UserId)> _favourited = [];
+    private string? _folders;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -30,22 +34,14 @@ public class FinishedDownloads(
         using var timer = new PeriodicTimer(_interval);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            var folder = Plugin.Instance?.Configuration.LibraryFolder.Trim();
-            if (!BridgeClient.IsConfigured || string.IsNullOrEmpty(folder))
+            if (!BridgeClient.IsConfigured)
             {
                 continue;
             }
 
             try
             {
-                foreach (var request in await bridge.GetRequestsAsync(stoppingToken).ConfigureAwait(false))
-                {
-                    if (request is { Status: "completed", Path: { } path })
-                    {
-                        await HandleAsync(request, Path.Combine(folder, path), stoppingToken).ConfigureAwait(false);
-                    }
-                }
-
+                await CheckAsync(stoppingToken).ConfigureAwait(false);
                 failing = false;
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
@@ -61,16 +57,51 @@ public class FinishedDownloads(
         }
     }
 
-    private async Task HandleAsync(BridgeRequest request, string file, CancellationToken cancellationToken)
+    private async Task CheckAsync(CancellationToken cancellationToken)
     {
-        // Until its first refresh an item can change the keys that its favourites are stored under.
-        var item = Live(libraryManager.FindByPath(file, false));
-        if (item is null || item.DateLastRefreshed == default)
+        var final = Plugin.Instance?.Configuration.LibraryFolder?.Trim().TrimEnd('/') ?? string.Empty;
+        var folders = libraryManager.GetVirtualFolders().SelectMany(f => f.Locations).Select(l => l.TrimEnd('/')).ToList();
+        if (final.Length > 0)
         {
-            Scan(file);
+            folders.Add(final);
+        }
+
+        folders = folders.Distinct().ToList();
+        var description = $"{string.Join(", ", folders)} (final folder: {(final.Length > 0 ? final : "not set")})";
+        if (description != _folders)
+        {
+            logger.LogInformation("Looking for finished downloads in {Folders}", description);
+            _folders = description;
+        }
+
+        foreach (var request in await bridge.GetRequestsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (request is { Status: "completed", Path: { } path })
+            {
+                try
+                {
+                    await HandleAsync(request, folders.Select(f => Path.Combine(f, path)).ToList(), final, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not HttpRequestException && !cancellationToken.IsCancellationRequested)
+                {
+                    // One bad download mustn't hold up the rest.
+                    logger.LogError(ex, "Could not finish the request for {Path}", path);
+                }
+            }
+        }
+    }
+
+    private async Task HandleAsync(BridgeRequest request, List<string> files, string final, CancellationToken cancellationToken)
+    {
+        var copies = files.Select(file => (File: file, Item: InLibrary(file))).Where(c => c.Item is not null).ToList();
+        if (copies.Count == 0)
+        {
             return;
         }
 
+        // Without a final folder nothing is expected to move.
+        var moved = copies.Any(c => final.Length == 0 || c.File.StartsWith(final + "/", StringComparison.Ordinal));
         var programme = Live(libraryManager.GetItemList(new InternalItemsQuery
         {
             ChannelIds = [IplayerChannel.ItemId(libraryManager)],
@@ -84,22 +115,61 @@ public class FinishedDownloads(
                 continue;
             }
 
+            var done = moved;
             if (userManager.GetUserById(userId) is { } user)
             {
-                userDataManager.SetFavourite(user, item, true);
-                if (programme is not null)
+                // The favourite leaves the channel once a copy has it, so its absence there and
+                // on the copy means that the user has removed it since.
+                var waiting = programme is not null && userDataManager.GetUserData(user, programme)?.IsFavorite == true;
+                if (!waiting && !moved && copies.All(c => userDataManager.GetUserData(user, c.Item!)?.IsFavorite != true)
+                    && (programme is not null || _favourited.Contains((copies[0].File, userId))))
                 {
-                    userDataManager.SetFavourite(user, programme, false);
+                    done = true;
                 }
+                else
+                {
+                    foreach (var (file, item) in copies)
+                    {
+                        userDataManager.SetFavourite(user, item!, true);
+                        if (_favourited.Add((file, userId)))
+                        {
+                            logger.LogInformation("{File} is ready for {User}", file, user.Username);
+                        }
+                    }
 
-                logger.LogInformation("{Name} is ready for {User}", item.Name, user.Username);
+                    if (programme is not null)
+                    {
+                        // Not a change of mind, which would withdraw the request.
+                        userDataManager.SetFavourite(user, programme, false, UserDataSaveReason.Import);
+                    }
+                }
+            }
+            else
+            {
+                done = true;
             }
 
-            // Marks this request as dealt with, even if there was no favourite left to clear.
-            await bridge.WithdrawAsync(request.Pid, userId, cancellationToken).ConfigureAwait(false);
+            if (done)
+            {
+                await bridge.WithdrawAsync(request.Pid, userId, cancellationToken).ConfigureAwait(false);
+                _favourited.RemoveWhere(f => f.UserId == userId && files.Contains(f.File));
+            }
+        }
+    }
+
+    // Gets a file's library item, or asks Jellyfin to add it.
+    private BaseItem? InLibrary(string file)
+    {
+        // Until its first refresh an item can change the keys that its favourites are stored under.
+        var item = Live(libraryManager.FindByPath(file, false));
+        if (item is not null && item.DateLastRefreshed != default)
+        {
+            _scanned.Remove(file);
+            return item;
         }
 
-        _scanned.Remove(file);
+        Scan(file);
+        return null;
     }
 
     // Queries return copies. Favourites changed on a copy don't show until Jellyfin restarts.

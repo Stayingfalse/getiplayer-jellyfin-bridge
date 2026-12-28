@@ -39,9 +39,10 @@ now=$(date +%s)
 docker create --name "$bridge" --network "$id" -e BRIDGE_API_KEY=$key "$bridge_image" >/dev/null
 tar -C "$work/bridge" --owner=0 --group=0 -cf - . | docker cp - "$bridge:/"
 
-mkdir -p "$work/jellyfin/config/data/plugins/get_iplayer" "$work/jellyfin/data/archive/Old_Show"
+mkdir -p "$work/jellyfin/config/data/plugins/get_iplayer" "$work/jellyfin/data/archive/tv/Old_Show" "$work/jellyfin/data/iplayer/Other_Show"
 # Jellyfin ignores a library folder with nothing in it.
-cp "$build/notices/failed.mp4" "$work/jellyfin/data/archive/Old_Show/Old_Show-s01e01-Pilot.mp4"
+cp "$build/notices/failed.mp4" "$work/jellyfin/data/archive/tv/Old_Show/Old_Show-s01e01-Pilot.mp4"
+cp "$build/notices/failed.mp4" "$work/jellyfin/data/iplayer/Other_Show/Other_Show-s01e01-Pilot.mp4"
 cp -r "$build/Jellyfin.Plugin.GetIplayer.dll" "$build/notices" "$work/jellyfin/config/data/plugins/get_iplayer/"
 docker create --name "$id" --network "$id" --memory "${MEMORY:-3g}" "$jellyfin_image" >/dev/null
 tar -C "$work/jellyfin" --owner=911 --group=911 -cf - config/data data | docker cp - "$id:/"
@@ -96,7 +97,7 @@ check "settings page is served" "$(api GET '/web/ConfigurationPage?name=get_ipla
 check "channel is hidden until configured" "$(api GET "/Channels?userId=$user" | jq -c '.Items | length')" 0
 api POST "/Plugins/$plugin/Configuration" "{\"BridgeUrl\":\"http://$bridge:1936/\",\"ApiKey\":\"$key\",\"LibraryFolder\":\"/data/archive\"}"
 api POST /System/Configuration "$(api GET /System/Configuration | jq -c '.LibraryMonitorDelay = 2')"
-api POST "/Library/VirtualFolders?name=TV&collectionType=tvshows&paths=/data/archive&refreshLibrary=true" '{"LibraryOptions":{}}'
+api POST "/Library/VirtualFolders?name=TV&collectionType=tvshows&paths=/data/archive/tv&paths=/data/iplayer&refreshLibrary=true" '{"LibraryOptions":{}}'
 
 # Everything below runs as an ordinary user.
 ann=$(api POST /Users/New '{"Name":"ann","Password":"test-password"}' | jq -r .Id)
@@ -145,22 +146,45 @@ for _ in {1..100}; do [[ $(bridge_api /requests) == *'"failed"'* ]] && break; sl
 api DELETE "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
 eventually "removing the favourite withdraws it" '"total":0' bridge_api /requests
 
-# A download that finishes and is archived.
+# A download that finishes, stays in the download folder for a while, then is archived.
 api POST "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
 eventually "a request can be made again" '"pid":"b0000001"' bridge_api /requests
 file=Hey_Duggee/Hey_Duggee-s03e04-The_Tidy_Up_Badge.mp4
-docker exec -u abc "$bridge" sh -c "echo 'b0000001|Hey Duggee: Series 3|The Tidy Up Badge|tv|$now|hd|/downloads/$file|original|420|Tidy|CBeebies||||||4|3|' >>/config/.get_iplayer/download_history"
-check "nothing changes before it is archived" "$(bridge_api /requests) $(favourite "$tidy")" "\"path\":\"${file/\//\\/}\""
-docker exec -u abc "$id" mkdir -p /data/archive/Hey_Duggee
-docker exec -u abc "$id" cp /config/data/plugins/get_iplayer/notices/downloaded.mp4 "/data/archive/$file"
-in_library() { api GET "/Items?userId=$user&recursive=true&includeItemTypes=Episode&fields=Path" | jq -c '.Items[] | [.Path, .UserData.IsFavorite]'; }
-tries=180 eventually "it is added to the library with the favourite" "[\"/data/archive/$file\",true]" in_library
+finish() { docker exec -u abc "$bridge" sh -c "echo '$1|Hey Duggee: Series 3|$2|tv|$now|hd|/downloads/$3|original|420|Tidy|CBeebies||||||$4|3|' >>/config/.get_iplayer/download_history"; }
+put() { docker exec -u abc "$id" sh -c "mkdir -p '${1%/*}' && cp /config/data/plugins/get_iplayer/notices/downloaded.mp4 '$1'"; }
+finish b0000001 'The Tidy Up Badge' "$file" 4
+check "nothing changes before the file is there" "$(bridge_api /requests) $(favourite "$tidy")" "\"path\":\"${file/\//\\/}\""
+put "/data/iplayer/$file"
+in_library() { api GET "/Items?userId=$user&recursive=true&includeItemTypes=Episode&fields=Path" | jq -c '.Items[] | [.Id, .Path, .UserData.IsFavorite]'; }
+tries=240 eventually "the download is added to the library with the favourite" "\"/data/iplayer/$file\",true]" in_library
 eventually "the favourite leaves the channel" "favourite=false" favourite "$tidy"
-eventually "and the request is closed" '"total":0' bridge_api /requests
 eventually "playing it in the channel points to the library" "/downloaded.mp4" plays "$tidy"
+check "the request stays open until it is archived" "$(bridge_api /requests)" '"total":1'
+docker exec -u abc "$id" mkdir -p "/data/archive/tv/${file%/*}"
+docker exec -u abc "$id" mv "/data/iplayer/$file" "/data/archive/tv/$file"
+tries=240 eventually "the archived copy gets the favourite" "\"/data/archive/tv/$file\",true]" in_library
+eventually "and the request is closed" '"total":0' bridge_api /requests
+
+# Removing the favourite before it is archived.
+tea=$(named 'S03E05 The Café & Tea Badge' <<<"$programmes")
+api POST "/UserFavoriteItems/$tea?userId=$user" >/dev/null
+eventually "another request" '"pid":"b0000002"' bridge_api /requests
+file=Hey_Duggee/Hey_Duggee-s03e05-The_Cafe_Tea_Badge.mp4
+finish b0000002 'The Café & Tea Badge' "$file" 5
+put "/data/iplayer/$file"
+tries=240 eventually "is ready too" "\"/data/iplayer/$file\",true]" in_library
+copy=$(in_library | jq -r --arg path "/data/iplayer/$file" 'select(.[1] == $path)[0]')
+api DELETE "/UserFavoriteItems/$copy?userId=$user" >/dev/null
+tries=160 eventually "removing the library's favourite closes the request" '"total":0' bridge_api /requests
+check "and it stays removed" "$(favourite "$copy")" "favourite=false"
+
+# A programme that has left the listings.
+docker exec "$bridge" sed -i '/b0000001/d' /config/.get_iplayer/tv.cache
+docker restart -t 1 "$id" >/dev/null # Forgets which notice to play.
+for _ in {1..120}; do [[ $(api GET "/Channels?userId=$user" 2>/dev/null) == *"BBC iPlayer"* ]] && break; sleep 0.5; done
+eventually "a download that has left iPlayer still points to the library" "/downloaded.mp4" plays "$tidy"
 
 docker stop -t 1 "$bridge" >/dev/null
-tea=$(named 'S03E05 The Café & Tea Badge' <<<"$programmes")
 api POST "/UserFavoriteItems/$tea?userId=$user" >/dev/null
 eventually "a request that fails clears the favourite" "favourite=false" favourite "$tea"
 eventually "and is logged" "Could not pass on ann's change" docker logs "$id"

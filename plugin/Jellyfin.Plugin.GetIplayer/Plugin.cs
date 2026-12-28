@@ -15,7 +15,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public string ApiKey { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets where finished downloads end up, as Jellyfin sees it.</summary>
+    /// <summary>Gets or sets the folder that downloads are moved to later, as Jellyfin sees it, if any.</summary>
     public string LibraryFolder { get; set; } = string.Empty;
 }
 

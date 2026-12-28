@@ -19,9 +19,9 @@
                         <div class="fieldDescription">In the get_iplayer container, at /config/jellyfin-bridge/api_key</div>
                     </div>
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="LibraryFolder">Library folder</label>
-                        <input id="LibraryFolder" type="text" is="emby-input" placeholder="/data/archive" />
-                        <div class="fieldDescription">Where finished downloads end up, as Jellyfin sees it. New downloads are added to the library from here, and favourites move to them. Leave empty to turn this off.</div>
+                        <label class="inputLabel inputLabelUnfocused" for="LibraryFolder">Final folder</label>
+                        <input id="LibraryFolder" type="text" is="emby-input" placeholder="/data/archive/tv" />
+                        <div class="fieldDescription">If something moves downloads to another folder later, enter that folder as Jellyfin sees it. Favourites then follow the move. Leave empty if downloads stay where they are.</div>
                     </div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                         <span>Save</span>
