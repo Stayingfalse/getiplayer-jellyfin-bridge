@@ -66,7 +66,7 @@ public class FavouriteRequests(
                     ? bridge.RequestAsync(pid, user.Id, user.Username, cancellationToken)
                     : bridge.WithdrawAsync(pid, user.Id, cancellationToken)).ConfigureAwait(false);
             }
-            else if (IplayerChannel.ShowFolder(change.Item.ExternalId) is var (channel, show))
+            else if (IplayerChannel.ShowName(change.Item.ExternalId) is { } show)
             {
                 // Following downloads every episode, so it is for administrators.
                 if (change.Wanted && !user.HasPermission(PermissionKind.IsAdministrator))
@@ -77,7 +77,7 @@ public class FavouriteRequests(
                 }
 
                 await (change.Wanted
-                    ? bridge.FollowAsync(channel, show, user.Id, user.Username, cancellationToken)
+                    ? bridge.FollowAsync(show, user.Id, user.Username, cancellationToken)
                     : bridge.UnfollowAsync(show, user.Id, cancellationToken)).ConfigureAwait(false);
             }
             else

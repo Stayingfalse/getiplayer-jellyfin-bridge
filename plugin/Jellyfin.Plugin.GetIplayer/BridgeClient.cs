@@ -6,10 +6,6 @@ using MediaBrowser.Common.Net;
 
 namespace Jellyfin.Plugin.GetIplayer;
 
-public record BridgeChannel(string Channel, int Programmes);
-
-public record BridgeShow(string Show, int Episodes, string? Thumbnail);
-
 public record BridgeProgramme(
     string Pid,
     string Show,
@@ -33,20 +29,10 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
     public static bool IsConfigured =>
         Plugin.Instance?.Configuration is { BridgeUrl.Length: > 0, ApiKey.Length: > 0 };
 
-    public async Task<IReadOnlyList<BridgeChannel>> GetChannelsAsync(CancellationToken cancellationToken)
-    {
-        using var body = await GetAsync("channels", cancellationToken).ConfigureAwait(false);
-        return Read<BridgeChannel>(body, "channels");
-    }
-
-    public Task<IReadOnlyList<BridgeShow>> GetShowsAsync(string channel, CancellationToken cancellationToken) =>
-        GetAllAsync<BridgeShow>("shows", $"channel={Uri.EscapeDataString(channel)}", cancellationToken);
-
-    public Task<IReadOnlyList<BridgeProgramme>> GetProgrammesAsync(string channel, string show, CancellationToken cancellationToken) =>
+    /// <summary>Gets every programme, or those of one show.</summary>
+    public Task<IReadOnlyList<BridgeProgramme>> GetProgrammesAsync(string? show, CancellationToken cancellationToken) =>
         GetAllAsync<BridgeProgramme>(
-            "programmes",
-            $"channel={Uri.EscapeDataString(channel)}&show={Uri.EscapeDataString(show)}",
-            cancellationToken);
+            "programmes", show is null ? "type=tv" : $"show={Uri.EscapeDataString(show)}", cancellationToken);
 
     public Task RequestAsync(string pid, Guid userId, string userName, CancellationToken cancellationToken) =>
         PostAsync("requests", pid, userId, userName, cancellationToken);
@@ -54,10 +40,10 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
     public Task WithdrawAsync(string pid, Guid userId, CancellationToken cancellationToken) =>
         DeleteAsync("requests", pid, userId, cancellationToken);
 
-    public async Task FollowAsync(string channel, string show, Guid userId, string userName, CancellationToken cancellationToken)
+    public async Task FollowAsync(string show, Guid userId, string userName, CancellationToken cancellationToken)
     {
         // The bridge identifies a show by one of its programmes.
-        var programmes = await GetProgrammesAsync(channel, show, cancellationToken).ConfigureAwait(false);
+        var programmes = await GetProgrammesAsync(show, cancellationToken).ConfigureAwait(false);
         var pid = programmes.FirstOrDefault()?.Pid
             ?? throw new InvalidOperationException("The show has no programmes on iPlayer now");
         await PostAsync("follows", pid, userId, userName, cancellationToken).ConfigureAwait(false);

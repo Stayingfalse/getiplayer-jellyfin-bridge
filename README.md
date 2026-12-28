@@ -48,8 +48,9 @@ The API key is generated on first start in `/config/jellyfin-bridge/api_key`.
 
 ## The Jellyfin plugin
 
-It adds a "BBC iPlayer" channel, arranged by BBC channel and then show. Any user who can
-see it can add a programme to their favourites to request it. Removing the favourite
+It adds a "BBC iPlayer" channel that lists every show, with its programmes inside, next to
+films and other one-offs. Any user who can see it can add a programme to their favourites
+to request it. Removing the favourite
 withdraws the request, unless the download has already started.
 
 - If the bridge can't take a request, the favourite is cleared and the reason is logged.
@@ -57,8 +58,10 @@ withdraws the request, unless the download has already started.
 - Programmes can't be played from the channel. Watch them in your library once downloaded.
 - Administrators can favourite a show to follow it. That downloads every episode on
   iPlayer now, as well as new ones. For anyone else the favourite clears itself.
-- Jellyfin caches listings for three hours. The first visit to a big BBC channel is slow
-  while Jellyfin saves its shows.
+- Listings refresh every three hours or so, in the background. The first time takes a
+  minute or more, and the list fills up as it goes.
+- An empty list usually means Jellyfin can't reach the bridge or the key is wrong. The
+  "Refresh BBC iPlayer listings" task in Jellyfin's dashboard shows the error.
 
 To install it, open Plugins in Jellyfin's dashboard and add this repository:
 

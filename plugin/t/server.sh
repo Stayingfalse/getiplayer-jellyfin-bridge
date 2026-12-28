@@ -31,8 +31,9 @@ now=$(date +%s)
     echo "1|tv|Hey Duggee: Series 3|The Tidy Up Badge|3|4|b0000001|CBeebies|2026-12-20T10:00:00Z|1800000000|420|Tidy|||$now|"
     echo "2|tv|Hey Duggee: Series 3|The Café & Tea Badge|3|5|b0000002|CBeebies|2026-12-21T10:00:00Z|1800000000|420|Tea|||$now|"
     echo "3|tv|Q&A + 100% Live?|Special|||b0000003|BBC One|2026-12-22T10:00:00Z|1800000000|3600|Odd name|||$now|"
+    echo "4|tv|Paddington 2|-|||b0000004|BBC One|2026-12-22T10:00:00Z|1800000000|6000|Bear|||$now|"
     for ((i = 0; i < ${SHOWS:-501}; i++)); do
-        printf '%d|tv|Show %04d|One|||c%07d|BBC Two|2026-12-22T10:00:00Z|1800000000|1800|Filler|||%d|\n' $((i + 4)) "$i" "$i" "$now"
+        printf '%d|tv|Show %04d|One|||c%07d|BBC Two|2026-12-22T10:00:00Z|1800000000|1800|Filler|||%d|\n' $((i + 5)) "$i" "$i" "$now"
     done
 } >"$work/bridge/config/.get_iplayer/tv.cache"
 docker create --name "$bridge" --network "$id" -e BRIDGE_API_KEY=$key "$bridge_image" >/dev/null
@@ -101,14 +102,16 @@ user=$ann
 check "channel appears for an ordinary user" "$(api GET "/Channels?userId=$user")" "BBC iPlayer"
 channel=$(channel)
 
-top=$(items '')
-check "lists BBC channels" "$(jq -c '[.Items[].Name]' <<<"$top")" '["BBC One","BBC Two","CBeebies"]'
+listed() { items '' | jq -c '.TotalRecordCount'; }
 start=$SECONDS
-check "lists more shows than one page" "$(items "$(named 'BBC Two' <<<"$top")" | jq '.Items | length')" "${SHOWS:-501}"
+for _ in {1..200}; do [[ $(listed) == $((${SHOWS:-501} + 3)) ]] && break; sleep 0.4; done
+top=$(items '')
+check "lists shows and films together, loaded in the background" "$(jq '.Items | length' <<<"$top")" "$((${SHOWS:-501} + 3))"
 echo "# ${SHOWS:-501} shows took $((SECONDS - start))s"
-odd=$(items "$(named 'BBC One' <<<"$top")" | named 'Q&A + 100% Live?')
+check "a film is a programme, not a folder" "$(jq -c '.Items[] | select(.Name == "Paddington 2") | .IsFolder' <<<"$top")" false
+odd=$(named 'Q&A + 100% Live?' <<<"$top")
 check "copes with awkward names" "$(items "$odd" | jq -c '[.Items[].Name]')" '["Special"]'
-duggee=$(items "$(named CBeebies <<<"$top")" | named 'Hey Duggee')
+duggee=$(named 'Hey Duggee' <<<"$top")
 programmes=$(items "$duggee")
 check "lists programmes" "$(jq -c '[.Items[].Name] | sort' <<<"$programmes")" '["S03E04 The Tidy Up Badge","S03E05 The Café & Tea Badge"]'
 
