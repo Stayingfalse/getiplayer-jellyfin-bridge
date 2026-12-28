@@ -80,7 +80,7 @@ withdraws the request, unless the download has already started.
 To install it, open Plugins in Jellyfin's dashboard and add this repository:
 
 ```
-https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/claude/youthful-sagan-s6zne2/plugin/dist/manifest.json
+https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/main/plugin/dist/manifest.json
 ```
 
 Install get_iplayer from the catalogue and restart Jellyfin. Then enter the bridge's

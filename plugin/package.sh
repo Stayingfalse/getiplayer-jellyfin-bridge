@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 project=Jellyfin.Plugin.GetIplayer
 version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' $project/$project.csproj)
 repo=Stayingfalse/getiplayer-jellyfin-bridge
-branch=claude/youthful-sagan-s6zne2
+branch=main
 url=${1:-https://raw.githubusercontent.com/$repo/$branch/plugin/dist}
 zip=get_iplayer_$version.zip
 
