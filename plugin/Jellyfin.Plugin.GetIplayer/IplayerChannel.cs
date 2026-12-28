@@ -18,7 +18,7 @@ public class IplayerChannel(BridgeClient bridge) : IChannel
 
     public string Name => ChannelName;
 
-    public string Description => "Add a programme to your favourites to download it.";
+    public string Description => "Add a programme to your favourites to download it. Administrators can follow a whole show the same way.";
 
     // Part of Jellyfin's cache key: change it when the listing's shape changes.
     public string DataVersion => "1";
@@ -30,6 +30,13 @@ public class IplayerChannel(BridgeClient bridge) : IChannel
     public static string? ProgrammePid(string? externalId) =>
         externalId is not null && externalId.StartsWith(ProgrammePrefix, StringComparison.Ordinal)
             ? externalId[ProgrammePrefix.Length..]
+            : null;
+
+    public static (string Channel, string Show)? ShowFolder(string? externalId) =>
+        externalId is not null
+            && externalId.StartsWith(ShowPrefix, StringComparison.Ordinal)
+            && externalId[ShowPrefix.Length..].Split('|', 2) is [var channel, var show]
+            ? (channel, show)
             : null;
 
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -57,10 +64,9 @@ public class IplayerChannel(BridgeClient bridge) : IChannel
             var shows = await bridge.GetShowsAsync(channel, cancellationToken).ConfigureAwait(false);
             items = shows.Select(s => Folder($"{ShowPrefix}{channel}|{s.Show}", s.Show, s.Thumbnail));
         }
-        else if (folder.StartsWith(ShowPrefix, StringComparison.Ordinal)
-            && folder[ShowPrefix.Length..].Split('|', 2) is [var channel, var show])
+        else if (ShowFolder(folder) is { } show)
         {
-            var programmes = await bridge.GetProgrammesAsync(channel, show, cancellationToken).ConfigureAwait(false);
+            var programmes = await bridge.GetProgrammesAsync(show.Channel, show.Show, cancellationToken).ConfigureAwait(false);
             items = programmes.Select(Programme);
         }
         else

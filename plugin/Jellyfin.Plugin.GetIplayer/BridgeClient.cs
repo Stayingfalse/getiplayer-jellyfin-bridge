@@ -23,6 +23,8 @@ public record BridgeProgramme(
     string? Description,
     string? Thumbnail);
 
+public record BridgeFollow(string Id, string Type, string Show);
+
 /// <summary>Calls the bridge that runs beside get_iplayer.</summary>
 public class BridgeClient(IHttpClientFactory httpClientFactory)
 {
@@ -46,16 +48,41 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
             $"channel={Uri.EscapeDataString(channel)}&show={Uri.EscapeDataString(show)}",
             cancellationToken);
 
-    public async Task RequestAsync(string pid, Guid userId, string userName, CancellationToken cancellationToken)
+    public Task RequestAsync(string pid, Guid userId, string userName, CancellationToken cancellationToken) =>
+        PostAsync("requests", pid, userId, userName, cancellationToken);
+
+    public Task WithdrawAsync(string pid, Guid userId, CancellationToken cancellationToken) =>
+        DeleteAsync("requests", pid, userId, cancellationToken);
+
+    public async Task FollowAsync(string channel, string show, Guid userId, string userName, CancellationToken cancellationToken)
+    {
+        // The bridge identifies a show by one of its programmes.
+        var programmes = await GetProgrammesAsync(channel, show, cancellationToken).ConfigureAwait(false);
+        var pid = programmes.FirstOrDefault()?.Pid
+            ?? throw new InvalidOperationException("The show has no programmes on iPlayer now");
+        await PostAsync("follows", pid, userId, userName, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UnfollowAsync(string show, Guid userId, CancellationToken cancellationToken)
+    {
+        var follows = await GetAllAsync<BridgeFollow>("follows", $"user={userId:N}", cancellationToken).ConfigureAwait(false);
+        foreach (var follow in follows.Where(f => f.Type == "tv" && f.Show.Equals(show, StringComparison.OrdinalIgnoreCase)))
+        {
+            await DeleteAsync("follows", follow.Id, userId, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PostAsync(string path, string pid, Guid userId, string userName, CancellationToken cancellationToken)
     {
         var body = JsonContent.Create(new { pid, user = new { id = userId.ToString("N"), name = userName } });
-        using var response = await SendAsync(HttpMethod.Post, "requests", body, cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(HttpMethod.Post, path, body, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task WithdrawAsync(string pid, Guid userId, CancellationToken cancellationToken)
+    // Already gone counts as deleted.
+    private async Task DeleteAsync(string kind, string id, Guid userId, CancellationToken cancellationToken)
     {
-        var path = $"requests/{Uri.EscapeDataString(pid)}?user={userId:N}";
+        var path = $"{kind}/{Uri.EscapeDataString(id)}?user={userId:N}";
         using var response = await SendAsync(HttpMethod.Delete, path, null, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode != HttpStatusCode.NotFound)
         {

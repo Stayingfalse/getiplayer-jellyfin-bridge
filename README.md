@@ -5,7 +5,7 @@ Lets Jellyfin users find BBC programmes and have get_iplayer download them.
 | Part | Status |
 | --- | --- |
 | `bridge/`: JSON API that runs beside get_iplayer | Working |
-| `plugin/`: Jellyfin 12.4 plugin (.NET 10) | Trial: browse and request |
+| `plugin/`: Jellyfin 12.4 plugin (.NET 10) | Trial: browse, request and follow |
 
 You need a UK IP address and a TV Licence to download from BBC iPlayer.
 
@@ -55,19 +55,23 @@ withdraws the request, unless the download has already started.
 - If the bridge can't take a request, the favourite is cleared and the reason is logged.
 - A download that fails later keeps its favourite, because get_iplayer retries it.
 - Programmes can't be played from the channel. Watch them in your library once downloaded.
-- Favouriting a whole show does nothing yet.
+- Administrators can favourite a show to follow it. That downloads every episode on
+  iPlayer now, as well as new ones. For anyone else the favourite clears itself.
 - Jellyfin caches listings for three hours. The first visit to a big BBC channel is slow
   while Jellyfin saves its shows.
 
-Build it with the .NET 10 SDK:
+To install it, open Plugins in Jellyfin's dashboard and add this repository:
 
-```shell
-dotnet build -c Release plugin/Jellyfin.Plugin.GetIplayer
+```
+https://github.com/Stayingfalse/getiplayer-jellyfin-bridge/releases/latest/download/manifest.json
 ```
 
-Copy `Jellyfin.Plugin.GetIplayer.dll` from `bin/Release/net10.0` into its own folder in
-Jellyfin's `plugins` folder and restart Jellyfin. Then enter the bridge's address and API
-key in the plugin's settings. The channel stays hidden until both are set.
+Install get_iplayer from the catalogue and restart Jellyfin. Then enter the bridge's
+address and API key in the plugin's settings. The channel stays hidden until both are set.
+
+To make a release, raise `<Version>` in the project file and run `plugin/package.sh`
+(needs the .NET 10 SDK, jq and zip). Publish both files from `plugin/dist` as a GitHub
+release tagged `v<version>`.
 
 ## API
 

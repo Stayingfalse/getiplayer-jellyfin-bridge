@@ -85,6 +85,7 @@ api POST /Startup/Complete
 auth=$(login admin)
 token=$(jq -r .AccessToken <<<"$auth")
 user=$(jq -r .User.Id <<<"$auth")
+admin=$user admin_token=$token
 
 plugin=7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21
 check "plugin loads" "$(api GET /Plugins | jq -c '.[] | select(.Name == "get_iplayer") | .Status')" '"Active"'
@@ -110,6 +111,19 @@ check "copes with awkward names" "$(items "$odd" | jq -c '[.Items[].Name]')" '["
 duggee=$(items "$(named CBeebies <<<"$top")" | named 'Hey Duggee')
 programmes=$(items "$duggee")
 check "lists programmes" "$(jq -c '[.Items[].Name] | sort' <<<"$programmes")" '["S03E04 The Tidy Up Badge","S03E05 The Café & Tea Badge"]'
+
+api POST "/UserFavoriteItems/$duggee?userId=$user" >/dev/null
+eventually "an ordinary user can't follow a show" "favourite=false" favourite "$duggee"
+eventually "and that is logged" "ann can't follow Hey Duggee" docker logs "$id"
+check "so nothing is followed" "$(bridge_api /follows)" '"total":0'
+ann_token=$token token=$admin_token
+api POST "/UserFavoriteItems/$duggee?userId=$admin" >/dev/null
+eventually "an administrator can" '"show":"Hey Duggee"' bridge_api /follows
+check "and keeps the favourite" "$(user=$admin favourite "$duggee")" "favourite=true"
+api DELETE "/UserFavoriteItems/$duggee?userId=$admin" >/dev/null
+eventually "and can stop" '"total":0' bridge_api /follows
+token=$ann_token
+
 tidy=$(named 'S03E04 The Tidy Up Badge' <<<"$programmes")
 
 api POST "/UserFavoriteItems/$tidy?userId=$user" >/dev/null

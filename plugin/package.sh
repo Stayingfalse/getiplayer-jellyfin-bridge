@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds the plugin and writes the two release files, the zip and Jellyfin's
+# manifest.json, to plugin/dist. Pass another download address to test locally.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+project=Jellyfin.Plugin.GetIplayer
+version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' $project/$project.csproj)
+repo=https://github.com/Stayingfalse/getiplayer-jellyfin-bridge
+url=${1:-$repo/releases/download/v$version}
+zip=get_iplayer_$version.zip
+
+dotnet build -c Release $project
+rm -rf dist
+mkdir dist
+zip -qj "dist/$zip" $project/bin/Release/net10.0/$project.dll
+jq -n --arg version "$version" --arg source "$url/$zip" --arg changes "$repo/releases/tag/v$version" \
+    --arg checksum "$(md5sum "dist/$zip" | cut -d' ' -f1)" --arg timestamp "$(date -u +%FT%TZ)" '[{
+        guid: "7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21",
+        name: "get_iplayer",
+        overview: "Browse BBC iPlayer and request downloads",
+        description: "Adds a BBC iPlayer channel. Favourite a programme to have get_iplayer download it. Needs the bridge from the same repository, a UK IP address and a TV Licence.",
+        owner: "Stayingfalse",
+        category: "Channels",
+        versions: [{
+            version: $version, changelog: $changes, targetAbi: "12.4.0.0",
+            sourceUrl: $source, checksum: $checksum, timestamp: $timestamp
+        }]
+    }]' >dist/manifest.json
+ls -l dist
