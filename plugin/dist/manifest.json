@@ -8,12 +8,12 @@
     "category": "Channels",
     "versions": [
       {
-        "version": "0.6.0.0",
+        "version": "0.7.0.0",
         "changelog": "https://github.com/Stayingfalse/getiplayer-jellyfin-bridge/commits/main/plugin",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/main/plugin/dist/get_iplayer_0.6.0.0.zip",
-        "checksum": "167919d8c583ffcb1e115de0a243aa06",
-        "timestamp": "2026-12-28T16:22:01Z"
+        "sourceUrl": "https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/main/plugin/dist/get_iplayer_0.7.0.0.zip",
+        "checksum": "7e029fa8324ab001f9636a3b6c6b4225",
+        "timestamp": "2026-12-28T17:53:05Z"
       }
     ]
   }
