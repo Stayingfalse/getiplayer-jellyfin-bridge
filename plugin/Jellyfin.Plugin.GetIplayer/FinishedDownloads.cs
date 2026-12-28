@@ -13,7 +13,7 @@ namespace Jellyfin.Plugin.GetIplayer;
 /// </summary>
 public class FinishedDownloads(
     BridgeClient bridge,
-    FilmFolders films,
+    OwnLibraries libraries,
     ILibraryManager libraryManager,
     ILibraryMonitor libraryMonitor,
     IUserDataManager userDataManager,
@@ -62,7 +62,8 @@ public class FinishedDownloads(
 
     private async Task CheckAsync(CancellationToken cancellationToken)
     {
-        await films.AddNewAsync().ConfigureAwait(false);
+        await libraries.AddNewAsync().ConfigureAwait(false);
+        libraries.ReportVideos();
 
         var final = Plugin.Instance?.Configuration.LibraryFolder?.Trim().TrimEnd('/') ?? string.Empty;
         var folders = libraryManager.GetVirtualFolders().SelectMany(f => f.Locations).Select(l => l.TrimEnd('/')).ToList();
@@ -99,7 +100,7 @@ public class FinishedDownloads(
 
     private async Task HandleAsync(BridgeRequest request, List<string> files, string final, CancellationToken cancellationToken)
     {
-        var copies = files.Select(file => (File: file, Item: InLibrary(films.InLibrary(file)))).Where(c => c.Item is not null).ToList();
+        var copies = files.Select(file => (File: file, Item: InLibrary(libraries.InLibrary(file)))).Where(c => c.Item is not null).ToList();
         if (copies.Count == 0)
         {
             return;
