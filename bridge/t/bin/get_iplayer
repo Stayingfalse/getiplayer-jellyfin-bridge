@@ -1,0 +1,48 @@
+#!/usr/bin/env perl
+# Stand-in for get_iplayer: same files and messages, no network.
+# FAKE_MODE: ok, fail, geo or busy. FAKE_SECONDS: how long a download takes.
+use strict;
+use warnings;
+
+my $profile = $ENV{GETIPLAYER_PROFILE};
+my %opt;
+my @search;
+while (@ARGV) {
+  my $arg = shift @ARGV;
+  if    ($arg eq '--pvr-queue') { $opt{queue} = 1 }
+  elsif ($arg =~ /^--(subdir|whitespace)$/) { $opt{$1} = 1 }
+  elsif ($arg =~ /^--(.+)/)     { $opt{$1} = shift @ARGV }
+  else                          { push @search, $arg }
+}
+
+sub save {
+  my ($name, @lines) = @_;
+  mkdir "$profile/pvr";
+  open my $fh, '>', "$profile/pvr/$name" or die $!;
+  print $fh "$_\n" for @lines;
+}
+
+if ($opt{queue}) { save("ONCE_$opt{pid}", "pid $opt{pid}", "type $opt{type}", map { defined $opt{$_} ? "$_ $opt{$_}" : () } qw(output-tv subdir-format)) }
+elsif ($opt{'pvr-add'}) { save($opt{'pvr-add'}, "type $opt{type}", "search0 $search[0]") }
+elsif (my $name = $opt{'pvr-single'}) {
+  open my $calls, '>>', "$profile/calls" or die $!;
+  print $calls "$name\n";
+  close $calls;
+  my $mode = -e "$profile/mode" ? do { open my $m, '<', "$profile/mode"; <$m> } : 'ok';
+  select undef, undef, undef, $ENV{FAKE_SECONDS} || 0;
+  if ($mode eq 'busy') { print "ERROR: Quitting - PVR is already running (process ID: 1)\n"; exit 1 }
+  if ($mode eq 'geo') {
+    print "WARNING: The BBC blocked access to this programme because it determined that you are outside the UK.\n";
+    exit 1;
+  }
+  if ($mode eq 'fail') {
+    print "WARNING: Response: 500 nope\nWARNING: No programmes are available for this PID with version(s): default\n";
+    print "WARNING: PVR Run: '$name': 1 download failure(s)\n";
+    exit 1;
+  }
+  my ($pid) = $name =~ /ONCE_(.+)/;
+  open my $history, '>>', "$profile/download_history" or die $!;
+  print $history join('|', $pid, 'Hey Duggee: Series 3', 'The Tidy Up Badge', 'tv', time, 'hlsfhd1',
+    "$ENV{BRIDGE_DOWNLOADS}/Hey_Duggee/$pid.mp4", ('') x 8, 4, 3), "|\n";
+  unlink "$profile/pvr/$name";
+}

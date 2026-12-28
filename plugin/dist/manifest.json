@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21",
+    "name": "get_iplayer",
+    "overview": "Browse BBC iPlayer and request downloads",
+    "description": "Adds a BBC iPlayer channel. Favourite a programme to have get_iplayer download it. Needs the bridge from the same repository, a UK IP address and a TV Licence.",
+    "owner": "Stayingfalse",
+    "category": "Channels",
+    "versions": [
+      {
+        "version": "0.6.0.0",
+        "changelog": "https://github.com/Stayingfalse/getiplayer-jellyfin-bridge/commits/main/plugin",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/main/plugin/dist/get_iplayer_0.6.0.0.zip",
+        "checksum": "167919d8c583ffcb1e115de0a243aa06",
+        "timestamp": "2026-12-28T16:22:01Z"
+      }
+    ]
+  }
+]

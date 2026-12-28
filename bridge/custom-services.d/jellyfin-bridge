@@ -1,0 +1,8 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# LinuxServer custom service: keeps the bridge running beside get_iplayer.
+
+run=()
+[[ -z ${LSIO_NON_ROOT_USER} ]] && run=(s6-setuidgid abc)
+
+exec "${run[@]}" perl /opt/jellyfin-bridge/bridge.pl daemon -m production -l "http://*:${BRIDGE_PORT:-1936}"

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>get_iplayer</title>
+</head>
+<body>
+    <div id="GetIplayerConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="GetIplayerConfigForm">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="BridgeUrl">Bridge address</label>
+                        <input id="BridgeUrl" type="url" is="emby-input" required placeholder="http://get-iplayer:1936" />
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="ApiKey">Bridge API key</label>
+                        <input id="ApiKey" type="password" is="emby-input" required autocomplete="off" />
+                        <div class="fieldDescription">In the get_iplayer container, at /config/jellyfin-bridge/api_key</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="LibraryFolder">Final folder</label>
+                        <input id="LibraryFolder" type="text" is="emby-input" placeholder="/data/archive/tv" />
+                        <div class="fieldDescription">If something moves downloads to another folder later, enter that folder as Jellyfin sees it. Favourites then follow the move. Leave empty if downloads stay where they are.</div>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21';
+                var page = document.querySelector('#GetIplayerConfigPage');
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        page.querySelector('#BridgeUrl').value = config.BridgeUrl;
+                        page.querySelector('#ApiKey').value = config.ApiKey;
+                        page.querySelector('#LibraryFolder').value = config.LibraryFolder;
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#GetIplayerConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.BridgeUrl = page.querySelector('#BridgeUrl').value;
+                        config.ApiKey = page.querySelector('#ApiKey').value;
+                        config.LibraryFolder = page.querySelector('#LibraryFolder').value;
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
