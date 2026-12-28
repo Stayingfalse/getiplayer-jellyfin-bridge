@@ -1,1 +1,77 @@
 # getiplayer-jellyfin-bridge
+
+Lets Jellyfin users find BBC programmes and have get_iplayer download them.
+
+| Part | Status |
+| --- | --- |
+| `bridge/`: JSON API that runs beside get_iplayer | Working |
+| Jellyfin plugin (Jellyfin 12, .NET 10) | Not started |
+
+You need a UK IP address and a TV Licence to download from BBC iPlayer.
+
+## How it fits together
+
+The Jellyfin plugin will call the bridge, and the bridge drives get_iplayer through
+its command line. get_iplayer's own queue and history remain the source of truth, so
+its web UI keeps working. The bridge adds who asked for what.
+
+- A request starts within about 10 seconds, unless get_iplayer is already busy.
+- If a download fails, get_iplayer's hourly run retries it.
+- Followed shows are picked up by the hourly run, starting with every matching
+  episode in the index that hasn't been downloaded yet.
+- get_iplayer does one run at a time. An hourly run that comes round during a bridge
+  download is skipped until the next hour.
+- A programme already in get_iplayer's history counts as completed, even if its file
+  has since been deleted. The bridge won't download it again.
+
+## Installing the bridge
+
+It needs the [thespad/get_iplayer](https://github.com/thespad/docker-get_iplayer) image,
+which already contains everything it uses. Mount two files, owned by root:
+
+| File | Mount path |
+| --- | --- |
+| `bridge/bridge.pl` | `/opt/jellyfin-bridge/bridge.pl` |
+| `bridge/custom-services.d/jellyfin-bridge` | `/custom-services.d/jellyfin-bridge` |
+
+Restart the container. The bridge listens on port 1936. Keep that port on the private
+container network; Jellyfin is the only thing that needs it.
+
+The API key is generated on first start in `/config/jellyfin-bridge/api_key`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BRIDGE_API_KEY` | generated | Use your own key, at least 16 characters |
+| `BRIDGE_PORT` | `1936` | Port to listen on |
+| `BRIDGE_DOWNLOADS` | `/downloads` | get_iplayer's output folder; paths are reported relative to it |
+| `BRIDGE_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `fatal` |
+
+## API
+
+Send the key as `X-Api-Key`. Everything is under `/api/v1`. Lists take `limit` (up to
+500) and `offset`, and errors look like `{"error": "..."}`.
+
+| Call | Purpose |
+| --- | --- |
+| `GET /health` | Is it up? No key needed |
+| `GET /status` | Index size and age, current download |
+| `GET /channels` | Channels with programme counts |
+| `GET /shows` | Shows, with `q`, `channel` and `type` (`tv` or `radio`) |
+| `GET /programmes`, `GET /programmes/{pid}` | Episodes, with the same filters plus `show` |
+| `GET /requests`, `GET /requests/{pid}` | Requests and their progress; filter with `user` |
+| `POST /requests` | `{"pid": "...", "user": {"id": "...", "name": "..."}}`. Repeat it to retry a failure |
+| `DELETE /requests/{pid}?user={id}` | Withdraw; cancelled once nobody wants it |
+| `GET /follows`, `POST /follows` | Follow the show a `pid` belongs to; same body as requests |
+| `DELETE /follows/{id}?user={id}` | Stop following |
+| `GET /history?since={epoch}` | Finished downloads |
+
+A request is `queued`, `downloading`, `completed`, `failed` or `removed` (taken out of
+the queue somewhere else). The bridge trusts the `user` it is given, so the caller must
+be the one to authenticate people.
+
+## Tests
+
+```shell
+prove bridge/t          # needs Mojolicious
+bridge/t/image.sh       # needs Docker; runs in the real image without a network
+```
