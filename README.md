@@ -102,13 +102,23 @@ where only Jellyfin can reach it, because it has no login, and enter its address
 plugin's settings. These environment variables matter:
 
 ```
-YTDL_OPTIONS={"updatetime": false, "impersonate": "chrome"}
+YTDL_OPTIONS={"updatetime": false, "impersonate": "chrome", "postprocessors": [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4>mp4/m4a>m4a/mkv"}, {"key": "FFmpegMetadata"}]}
 OUTPUT_TEMPLATE=%(title).120B [%(id)s].%(ext)s
+STATE_DIR=/state/metube
+TEMP_DIR=/state/temp
 ```
 
-The first gives files the date they were downloaded, and gets Dailymotion's higher qualities.
-The second stops a video being skipped because another has the same title. The videos don't
-get a library of their own yet.
+`YTDL_OPTIONS` gives files the date they were downloaded, gets Dailymotion's higher qualities,
+turns anything that isn't MP4 or M4A into MKV, and puts the title in
+the file, where Jellyfin reads it. `OUTPUT_TEMPLATE` stops a video being
+skipped because another has the same title. The two folders keep MeTube's working files away
+from the videos, so they need a volume at `/state`.
+
+To see the videos in Jellyfin, have MeTube save them to a folder called `Videos`, inside a
+folder that a library already has, and put a file called `about-this-folder.txt` in it. It
+gets a library of its own in the same way as films, and so does a `Videos` folder in the
+final folder. Its links are in `data/get_iplayer-videos`. A video that is moved to the final
+folder counts as a new one, so it loses its watched mark and favourite.
 
 ## API
 
