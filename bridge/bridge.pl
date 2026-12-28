@@ -9,8 +9,9 @@ use Fcntl       qw(O_WRONLY O_CREAT O_EXCL);
 use Mojo::File  qw(path);
 use Mojo::JSON  qw(decode_json encode_json true false);
 use Mojo::Util  qw(secure_compare);
+use POSIX       ();
 
-my $VERSION = '0.1.0';
+my $VERSION = '0.1.1';
 
 my $PROFILE    = path($ENV{GETIPLAYER_PROFILE}   || '/config/.get_iplayer');
 my $STATE_DIR  = path($ENV{BRIDGE_STATE_DIR}     || '/config/jellyfin-bridge');
@@ -127,9 +128,16 @@ sub pvr_running {
 
 # --- Running get_iplayer -----------------------------------------------------
 
+# A child process inherits every open connection. Left alone, clients would not see the
+# bridge close theirs until the download ended, and would wait on dead connections.
+sub drop_connections {
+  POSIX::close(path($_)->basename) for grep { (readlink // '') =~ /^socket:/ } glob '/proc/self/fd/*';
+}
+
 # Quick commands. Resolves to combined output; exit codes are not dependable.
 sub cli_p (@args) {
   return Mojo::IOLoop->subprocess->run_p(sub {
+    drop_connections();
     open STDERR, '>&', \*STDOUT;
     open my $out, '-|', $GETIPLAYER, @args or die "Cannot run get_iplayer: $!\n";
     local $/;
@@ -164,6 +172,7 @@ sub start_next {
   app->log->info("Downloading $pid");
 
   Mojo::IOLoop->subprocess->run_p(sub {
+    drop_connections();
     open STDOUT, '>', $RUN_LOG or die "Cannot write $RUN_LOG: $!\n";
     open STDERR, '>&', \*STDOUT;
     system {$GETIPLAYER} $GETIPLAYER, '--pvr-single', "ONCE_$pid";

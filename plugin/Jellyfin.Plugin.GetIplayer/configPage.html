@@ -18,6 +18,11 @@
                         <input id="ApiKey" type="password" is="emby-input" required autocomplete="off" />
                         <div class="fieldDescription">In the get_iplayer container, at /config/jellyfin-bridge/api_key</div>
                     </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="LibraryFolder">Library folder</label>
+                        <input id="LibraryFolder" type="text" is="emby-input" placeholder="/data/archive" />
+                        <div class="fieldDescription">Where finished downloads end up, as Jellyfin sees it. New downloads are added to the library from here, and favourites move to them. Leave empty to turn this off.</div>
+                    </div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                         <span>Save</span>
                     </button>
@@ -34,6 +39,7 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         page.querySelector('#BridgeUrl').value = config.BridgeUrl;
                         page.querySelector('#ApiKey').value = config.ApiKey;
+                        page.querySelector('#LibraryFolder').value = config.LibraryFolder;
                         Dashboard.hideLoadingMsg();
                     });
                 });
@@ -44,6 +50,7 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         config.BridgeUrl = page.querySelector('#BridgeUrl').value;
                         config.ApiKey = page.querySelector('#ApiKey').value;
+                        config.LibraryFolder = page.querySelector('#LibraryFolder').value;
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });
                 });

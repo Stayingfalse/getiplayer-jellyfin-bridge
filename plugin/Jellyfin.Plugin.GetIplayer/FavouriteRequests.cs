@@ -45,8 +45,7 @@ public class FavouriteRequests(
     {
         // Jellyfin also uses this reason for ratings; the bridge ignores repeats.
         if (e.SaveReason == UserDataSaveReason.UpdateUserRating
-            && e.Item.ChannelId == libraryManager.GetNewItemId(
-                "Channel " + IplayerChannel.ChannelName, typeof(MediaBrowser.Controller.Channels.Channel)))
+            && e.Item.ChannelId == IplayerChannel.ItemId(libraryManager))
         {
             _changes.Writer.TryWrite(new Change(e.UserId, e.Item, e.UserData.IsFavorite));
         }
@@ -108,11 +107,7 @@ public class FavouriteRequests(
     {
         try
         {
-            if (userDataManager.GetUserData(user, change.Item) is { IsFavorite: true } data)
-            {
-                data.IsFavorite = false;
-                userDataManager.SaveUserData(user, change.Item, data, UserDataSaveReason.UpdateUserRating, CancellationToken.None);
-            }
+            userDataManager.SetFavourite(user, change.Item, false);
         }
         catch (Exception ex)
         {

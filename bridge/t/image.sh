@@ -43,8 +43,18 @@ check "saves a follow" "$(api POST /follows "{\"pid\":\"b0000001\",$user}")" '"i
 check "get_iplayer matches the follow" \
     "$(docker exec -u abc "$name" bash -c 'cd /config/.get_iplayer/pvr && /app/get_iplayer/get_iplayer --pvr-single JF_* --test --expiry 99999999' 2>&1)" \
     "1 matching programmes"
+# Opened before the download starts, and left idle.
+docker exec -d "$name" bash -c '
+    exec 3<>/dev/tcp/localhost/1936
+    printf "GET /api/v1/health HTTP/1.1\r\nHost: x\r\n\r\n" >&3
+    timeout 12 cat <&3 >/dev/null && touch /tmp/closed'
+sleep 0.5
 check "queues a request" "$(api POST /requests "{\"pid\":\"b0000001\",$user}")" '"status":"'
 check "starts it" "$(sleep 1; api GET /status)" '"downloading":"b0000001"'
+sleep 8
+check "drops idle connections during a download" \
+    "$(api GET /status) $(docker exec "$name" ls /tmp)" '"downloading":"b0000001"'
+check "and clients can tell" "$(docker exec "$name" ls /tmp)" closed
 for _ in {1..90}; do
     result=$(api GET /requests/b0000001)
     [[ $result == *'"status":"failed"'* ]] && break

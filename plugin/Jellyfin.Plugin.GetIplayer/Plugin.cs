@@ -14,6 +14,9 @@ public class PluginConfiguration : BasePluginConfiguration
     public string BridgeUrl { get; set; } = string.Empty;
 
     public string ApiKey { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets where finished downloads end up, as Jellyfin sees it.</summary>
+    public string LibraryFolder { get; set; } = string.Empty;
 }
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
@@ -45,5 +48,6 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<BridgeClient>();
         serviceCollection.AddSingleton<IChannel, IplayerChannel>();
         serviceCollection.AddHostedService<FavouriteRequests>();
+        serviceCollection.AddHostedService<FinishedDownloads>();
     }
 }

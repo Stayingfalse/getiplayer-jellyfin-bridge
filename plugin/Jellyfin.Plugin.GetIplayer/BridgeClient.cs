@@ -20,6 +20,10 @@ public record BridgeProgramme(
     string? Thumbnail,
     string? Status);
 
+public record BridgeUser(string Id, string Name);
+
+public record BridgeRequest(string Pid, string Status, string? Path, IReadOnlyList<BridgeUser> Users);
+
 public record BridgeFollow(string Id, string Type, string Show);
 
 /// <summary>Calls the bridge that runs beside get_iplayer.</summary>
@@ -41,6 +45,9 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
         using var body = await GetAsync($"programmes/{Uri.EscapeDataString(pid)}", cancellationToken).ConfigureAwait(false);
         return body.Deserialize<BridgeProgramme>(JsonSerializerOptions.Web)?.Status;
     }
+
+    public Task<IReadOnlyList<BridgeRequest>> GetRequestsAsync(CancellationToken cancellationToken) =>
+        GetAllAsync<BridgeRequest>("requests", string.Empty, cancellationToken);
 
     public Task RequestAsync(string pid, Guid userId, string userName, CancellationToken cancellationToken) =>
         PostAsync("requests", pid, userId, userName, cancellationToken);
@@ -132,6 +139,8 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
         var configuration = Plugin.Instance!.Configuration;
         var address = $"{configuration.BridgeUrl.Trim().TrimEnd('/')}/api/v1/{path}";
         using var request = new HttpRequestMessage(method, address) { Content = content };
+        // The bridge drops idle connections, and one can go just as it is reused.
+        request.Headers.ConnectionClose = true;
         request.Headers.Add("X-Api-Key", configuration.ApiKey.Trim());
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

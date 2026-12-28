@@ -55,6 +55,9 @@ withdraws the request, unless the download has already started.
 
 - If the bridge can't take a request, the favourite is cleared and the reason is logged.
 - A download that fails later keeps its favourite, because get_iplayer retries it.
+- When a requested download reaches the library folder, the plugin adds it to the library,
+  makes it a favourite for everyone who asked, and clears the favourite in the channel.
+  Shows downloaded by following aren't made favourites.
 - Playing a programme in the channel shows a short video saying where its download has got
   to and what to do. Watch the programme itself in your library once downloaded.
   `plugin/notices.js` makes the videos.
@@ -73,6 +76,9 @@ https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/claude
 
 Install get_iplayer from the catalogue and restart Jellyfin. Then enter the bridge's
 address and API key in the plugin's settings. The channel stays hidden until both are set.
+Set the library folder too: where finished downloads end up as Jellyfin sees it, such as
+`/data/archive`. It must have the same layout as get_iplayer's output folder and be part
+of a Jellyfin library.
 
 To publish a new version, raise `<Version>` in the project file, run `plugin/package.sh`
 (needs the .NET 10 SDK, jq and zip), then commit and push `plugin/dist`. Jellyfin offers it

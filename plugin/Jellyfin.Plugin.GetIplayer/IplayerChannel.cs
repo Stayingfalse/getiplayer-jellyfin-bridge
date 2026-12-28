@@ -1,5 +1,6 @@
 using System.Globalization;
 using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Dto;
@@ -28,6 +29,11 @@ public class IplayerChannel(BridgeClient bridge, ILogger<IplayerChannel> logger)
     public string HomePageUrl => "https://www.bbc.co.uk/iplayer";
 
     public ChannelParentalRating ParentalRating => ChannelParentalRating.GeneralAudience;
+
+    public static Guid ItemId(ILibraryManager libraryManager) =>
+        libraryManager.GetNewItemId("Channel " + ChannelName, typeof(Channel));
+
+    public static string ProgrammeId(string pid) => ProgrammePrefix + pid;
 
     public static string? ProgrammePid(string? externalId) =>
         Suffix(externalId, ProgrammePrefix);
@@ -166,7 +172,7 @@ public class IplayerChannel(BridgeClient bridge, ILogger<IplayerChannel> logger)
         var available = programme.Available?.ToUniversalTime();
         return new ChannelItemInfo
         {
-            Id = ProgrammePrefix + programme.Pid,
+            Id = ProgrammeId(programme.Pid),
             Name = number + (HasEpisodeName(programme) ? programme.Episode : programme.Name),
             Type = ChannelItemType.Media,
             MediaType = ChannelMediaType.Video,

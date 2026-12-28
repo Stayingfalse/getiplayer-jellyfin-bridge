@@ -39,10 +39,12 @@ now=$(date +%s)
 docker create --name "$bridge" --network "$id" -e BRIDGE_API_KEY=$key "$bridge_image" >/dev/null
 tar -C "$work/bridge" --owner=0 --group=0 -cf - . | docker cp - "$bridge:/"
 
-mkdir -p "$work/jellyfin/config/data/plugins/get_iplayer"
+mkdir -p "$work/jellyfin/config/data/plugins/get_iplayer" "$work/jellyfin/data/archive/Old_Show"
+# Jellyfin ignores a library folder with nothing in it.
+cp "$build/notices/failed.mp4" "$work/jellyfin/data/archive/Old_Show/Old_Show-s01e01-Pilot.mp4"
 cp -r "$build/Jellyfin.Plugin.GetIplayer.dll" "$build/notices" "$work/jellyfin/config/data/plugins/get_iplayer/"
 docker create --name "$id" --network "$id" --memory "${MEMORY:-3g}" "$jellyfin_image" >/dev/null
-tar -C "$work/jellyfin" --owner=911 --group=911 -cf - config/data | docker cp - "$id:/"
+tar -C "$work/jellyfin" --owner=911 --group=911 -cf - config/data data | docker cp - "$id:/"
 docker start "$bridge" "$id" >/dev/null
 
 base=http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id"):8096
@@ -64,7 +66,7 @@ check() {
 }
 eventually() { # description expected command...
     local result
-    for _ in {1..40}; do
+    for ((try = 0; try < ${tries:-40}; try++)); do
         result=$("${@:3}" 2>&1) || true
         [[ $result == *"$2"* ]] && break
         sleep 0.25
@@ -92,7 +94,9 @@ plugin=7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21
 check "plugin loads" "$(api GET /Plugins | jq -c '.[] | select(.Name == "get_iplayer") | .Status')" '"Active"'
 check "settings page is served" "$(api GET '/web/ConfigurationPage?name=get_iplayer')" GetIplayerConfigPage
 check "channel is hidden until configured" "$(api GET "/Channels?userId=$user" | jq -c '.Items | length')" 0
-api POST "/Plugins/$plugin/Configuration" "{\"BridgeUrl\":\"http://$bridge:1936/\",\"ApiKey\":\"$key\"}"
+api POST "/Plugins/$plugin/Configuration" "{\"BridgeUrl\":\"http://$bridge:1936/\",\"ApiKey\":\"$key\",\"LibraryFolder\":\"/data/archive\"}"
+api POST /System/Configuration "$(api GET /System/Configuration | jq -c '.LibraryMonitorDelay = 2')"
+api POST "/Library/VirtualFolders?name=TV&collectionType=tvshows&paths=/data/archive&refreshLibrary=true" '{"LibraryOptions":{}}'
 
 # Everything below runs as an ordinary user.
 ann=$(api POST /Users/New '{"Name":"ann","Password":"test-password"}' | jq -r .Id)
@@ -140,6 +144,20 @@ check "playing it now says it is on its way" "$(plays "$tidy")" "/on-its-way.mp4
 for _ in {1..100}; do [[ $(bridge_api /requests) == *'"failed"'* ]] && break; sleep 0.3; done
 api DELETE "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
 eventually "removing the favourite withdraws it" '"total":0' bridge_api /requests
+
+# A download that finishes and is archived.
+api POST "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
+eventually "a request can be made again" '"pid":"b0000001"' bridge_api /requests
+file=Hey_Duggee/Hey_Duggee-s03e04-The_Tidy_Up_Badge.mp4
+docker exec -u abc "$bridge" sh -c "echo 'b0000001|Hey Duggee: Series 3|The Tidy Up Badge|tv|$now|hd|/downloads/$file|original|420|Tidy|CBeebies||||||4|3|' >>/config/.get_iplayer/download_history"
+check "nothing changes before it is archived" "$(bridge_api /requests) $(favourite "$tidy")" "\"path\":\"${file/\//\\/}\""
+docker exec -u abc "$id" mkdir -p /data/archive/Hey_Duggee
+docker exec -u abc "$id" cp /config/data/plugins/get_iplayer/notices/downloaded.mp4 "/data/archive/$file"
+in_library() { api GET "/Items?userId=$user&recursive=true&includeItemTypes=Episode&fields=Path" | jq -c '.Items[] | [.Path, .UserData.IsFavorite]'; }
+tries=180 eventually "it is added to the library with the favourite" "[\"/data/archive/$file\",true]" in_library
+eventually "the favourite leaves the channel" "favourite=false" favourite "$tidy"
+eventually "and the request is closed" '"total":0' bridge_api /requests
+eventually "playing it in the channel points to the library" "/downloaded.mp4" plays "$tidy"
 
 docker stop -t 1 "$bridge" >/dev/null
 tea=$(named 'S03E05 The Café & Tea Badge' <<<"$programmes")
