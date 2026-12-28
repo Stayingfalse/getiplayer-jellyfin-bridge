@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# Builds the plugin and writes the two release files, the zip and Jellyfin's
-# manifest.json, to plugin/dist. Pass another download address to test locally.
+# Builds the plugin and writes the zip and Jellyfin's manifest.json to plugin/dist.
+# Jellyfin installs from there once they are pushed. Pass another download address
+# to test locally.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 project=Jellyfin.Plugin.GetIplayer
 version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' $project/$project.csproj)
-repo=https://github.com/Stayingfalse/getiplayer-jellyfin-bridge
-url=${1:-$repo/releases/download/v$version}
+repo=Stayingfalse/getiplayer-jellyfin-bridge
+branch=claude/youthful-sagan-s6zne2
+url=${1:-https://raw.githubusercontent.com/$repo/$branch/plugin/dist}
 zip=get_iplayer_$version.zip
 
 dotnet build -c Release $project
 rm -rf dist
 mkdir dist
 zip -qj "dist/$zip" $project/bin/Release/net10.0/$project.dll
-jq -n --arg version "$version" --arg source "$url/$zip" --arg changes "$repo/releases/tag/v$version" \
+jq -n --arg version "$version" --arg source "$url/$zip" --arg changes "https://github.com/$repo/commits/$branch/plugin" \
     --arg checksum "$(md5sum "dist/$zip" | cut -d' ' -f1)" --arg timestamp "$(date -u +%FT%TZ)" '[{
         guid: "7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21",
         name: "get_iplayer",

@@ -66,15 +66,16 @@ withdraws the request, unless the download has already started.
 To install it, open Plugins in Jellyfin's dashboard and add this repository:
 
 ```
-https://github.com/Stayingfalse/getiplayer-jellyfin-bridge/releases/latest/download/manifest.json
+https://raw.githubusercontent.com/Stayingfalse/getiplayer-jellyfin-bridge/claude/youthful-sagan-s6zne2/plugin/dist/manifest.json
 ```
 
 Install get_iplayer from the catalogue and restart Jellyfin. Then enter the bridge's
 address and API key in the plugin's settings. The channel stays hidden until both are set.
 
-To make a release, raise `<Version>` in the project file and run `plugin/package.sh`
-(needs the .NET 10 SDK, jq and zip). Publish both files from `plugin/dist` as a GitHub
-release tagged `v<version>`.
+To publish a new version, raise `<Version>` in the project file, run `plugin/package.sh`
+(needs the .NET 10 SDK, jq and zip), then commit and push `plugin/dist`. Jellyfin offers it
+as an update straight away. The address includes the branch name, which is also set in
+`package.sh`.
 
 ## API
 
