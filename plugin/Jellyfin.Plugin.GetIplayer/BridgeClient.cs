@@ -17,7 +17,8 @@ public record BridgeProgramme(
     [property: JsonPropertyName("expires_at")] long? ExpiresAt,
     long? Seconds,
     string? Description,
-    string? Thumbnail);
+    string? Thumbnail,
+    string? Status);
 
 public record BridgeFollow(string Id, string Type, string Show);
 
@@ -33,6 +34,13 @@ public class BridgeClient(IHttpClientFactory httpClientFactory)
     public Task<IReadOnlyList<BridgeProgramme>> GetProgrammesAsync(string? show, CancellationToken cancellationToken) =>
         GetAllAsync<BridgeProgramme>(
             "programmes", show is null ? "type=tv" : $"show={Uri.EscapeDataString(show)}", cancellationToken);
+
+    /// <summary>Gets where a programme's download has got to, or null if nobody has asked for it.</summary>
+    public async Task<string?> GetStatusAsync(string pid, CancellationToken cancellationToken)
+    {
+        using var body = await GetAsync($"programmes/{Uri.EscapeDataString(pid)}", cancellationToken).ConfigureAwait(false);
+        return body.Deserialize<BridgeProgramme>(JsonSerializerOptions.Web)?.Status;
+    }
 
     public Task RequestAsync(string pid, Guid userId, string userName, CancellationToken cancellationToken) =>
         PostAsync("requests", pid, userId, userName, cancellationToken);

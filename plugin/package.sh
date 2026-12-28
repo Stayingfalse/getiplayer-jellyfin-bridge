@@ -15,7 +15,7 @@ zip=get_iplayer_$version.zip
 dotnet build -c Release $project
 rm -rf dist
 mkdir dist
-zip -qj "dist/$zip" $project/bin/Release/net10.0/$project.dll
+(cd $project/bin/Release/net10.0 && zip -qr "$OLDPWD/dist/$zip" $project.dll notices)
 jq -n --arg version "$version" --arg source "$url/$zip" --arg changes "https://github.com/$repo/commits/$branch/plugin" \
     --arg checksum "$(md5sum "dist/$zip" | cut -d' ' -f1)" --arg timestamp "$(date -u +%FT%TZ)" '[{
         guid: "7a4c0a52-6a0e-4f0b-9c55-3f1f6f0c8d21",

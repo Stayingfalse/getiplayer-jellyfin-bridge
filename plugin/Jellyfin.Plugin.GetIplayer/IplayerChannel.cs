@@ -2,12 +2,15 @@ using System.Globalization;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.GetIplayer;
 
 /// <summary>The "BBC iPlayer" channel: shows, with their programmes inside, and one-offs such as films.</summary>
-public class IplayerChannel(BridgeClient bridge) : IChannel
+public class IplayerChannel(BridgeClient bridge, ILogger<IplayerChannel> logger) : IChannel, IRequiresMediaInfoCallback
 {
     public const string ChannelName = "BBC iPlayer";
 
@@ -67,6 +70,34 @@ public class IplayerChannel(BridgeClient bridge) : IChannel
         return new ChannelItemResult { Items = list, TotalRecordCount = list.Count };
     }
 
+    /// <summary>Plays a short video saying where the download has got to. Jellyfin keeps the answer for five minutes.</summary>
+    public async Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
+    {
+        if (ProgrammePid(id) is not { } pid)
+        {
+            return [];
+        }
+
+        string notice;
+        try
+        {
+            notice = await bridge.GetStatusAsync(pid, cancellationToken).ConfigureAwait(false) switch
+            {
+                null => "not-requested",
+                "completed" => "downloaded",
+                "failed" => "failed",
+                _ => "on-its-way"
+            };
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Could not check the download of {Pid}", pid);
+            notice = "unavailable";
+        }
+
+        return [Notice(notice)];
+    }
+
     public Task<DynamicImageResponse> GetChannelImage(ImageType type, CancellationToken cancellationToken) =>
         Task.FromResult(new DynamicImageResponse { HasImage = false });
 
@@ -74,6 +105,29 @@ public class IplayerChannel(BridgeClient bridge) : IChannel
 
     private static string? Suffix(string? id, string prefix) =>
         id is not null && id.StartsWith(prefix, StringComparison.Ordinal) ? id[prefix.Length..] : null;
+
+    // Describes the videos made by notices.js, which are installed beside the plugin.
+    private static MediaSourceInfo Notice(string name) => new()
+    {
+        Name = "Not available yet",
+        Path = Path.Combine(Path.GetDirectoryName(Plugin.Instance!.AssemblyFilePath)!, "notices", name + ".mp4"),
+        Protocol = MediaProtocol.File,
+        Container = "mp4",
+        RunTimeTicks = TimeSpan.FromSeconds(15).Ticks,
+        Bitrate = 200_000,
+        MediaStreams =
+        [
+            new MediaStream
+            {
+                Index = 0, Type = MediaStreamType.Video, Codec = "h264", Profile = "Main", Level = 31, BitDepth = 8,
+                PixelFormat = "yuv420p", Width = 1280, Height = 720, AverageFrameRate = 25, RealFrameRate = 25, IsDefault = true
+            },
+            new MediaStream
+            {
+                Index = 1, Type = MediaStreamType.Audio, Codec = "aac", Profile = "LC", Channels = 2, SampleRate = 48000, IsDefault = true
+            }
+        ]
+    };
 
     // get_iplayer calls the episode "-" when a programme has only one title.
     private static bool HasEpisodeName(BridgeProgramme programme) => programme.Episode is not (null or "-");

@@ -55,7 +55,9 @@ withdraws the request, unless the download has already started.
 
 - If the bridge can't take a request, the favourite is cleared and the reason is logged.
 - A download that fails later keeps its favourite, because get_iplayer retries it.
-- Programmes can't be played from the channel. Watch them in your library once downloaded.
+- Playing a programme in the channel shows a short video saying where its download has got
+  to and what to do. Watch the programme itself in your library once downloaded.
+  `plugin/notices.js` makes the videos.
 - Administrators can favourite a show to follow it. That downloads every episode on
   iPlayer now, as well as new ones. For anyone else the favourite clears itself.
 - Listings refresh every three hours or so, in the background. The first time takes a

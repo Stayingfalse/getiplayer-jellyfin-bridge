@@ -5,6 +5,7 @@ using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +17,7 @@ public class FavouriteRequests(
     ILibraryManager libraryManager,
     IUserDataManager userDataManager,
     IUserManager userManager,
+    IMemoryCache memoryCache,
     ILogger<FavouriteRequests> logger) : BackgroundService
 {
     // Handled one at a time, so quick changes of mind reach the bridge in order.
@@ -65,6 +67,9 @@ public class FavouriteRequests(
                 await (change.Wanted
                     ? bridge.RequestAsync(pid, user.Id, user.Username, cancellationToken)
                     : bridge.WithdrawAsync(pid, user.Id, cancellationToken)).ConfigureAwait(false);
+
+                // Jellyfin remembers which notice to play under this key.
+                memoryCache.Remove(change.Item.ExternalId);
             }
             else if (IplayerChannel.ShowName(change.Item.ExternalId) is { } show)
             {

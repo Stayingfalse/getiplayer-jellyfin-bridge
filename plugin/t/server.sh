@@ -7,7 +7,7 @@ set -euo pipefail
 jellyfin_image=${JELLYFIN_IMAGE:-lscr.io/linuxserver/jellyfin:12.4ubu2604-ls65}
 bridge_image=${BRIDGE_IMAGE:-ghcr.io/thespad/get_iplayer:v3.37-spad91}
 root=$(cd "$(dirname "$0")/../.." && pwd)
-dll=$root/plugin/Jellyfin.Plugin.GetIplayer/bin/Release/net10.0/Jellyfin.Plugin.GetIplayer.dll
+build=$root/plugin/Jellyfin.Plugin.GetIplayer/bin/Release/net10.0
 key=test-key-0123456789abcdef
 id=plugin-test-$$
 bridge=media_get-iplayer-$$ # Easypanel's names have an underscore too
@@ -40,7 +40,7 @@ docker create --name "$bridge" --network "$id" -e BRIDGE_API_KEY=$key "$bridge_i
 tar -C "$work/bridge" --owner=0 --group=0 -cf - . | docker cp - "$bridge:/"
 
 mkdir -p "$work/jellyfin/config/data/plugins/get_iplayer"
-cp "$dll" "$work/jellyfin/config/data/plugins/get_iplayer/"
+cp -r "$build/Jellyfin.Plugin.GetIplayer.dll" "$build/notices" "$work/jellyfin/config/data/plugins/get_iplayer/"
 docker create --name "$id" --network "$id" --memory "${MEMORY:-3g}" "$jellyfin_image" >/dev/null
 tar -C "$work/jellyfin" --owner=911 --group=911 -cf - config/data | docker cp - "$id:/"
 docker start "$bridge" "$id" >/dev/null
@@ -129,10 +129,13 @@ token=$ann_token
 
 tidy=$(named 'S03E04 The Tidy Up Badge' <<<"$programmes")
 
+plays() { api POST "/Items/$1/PlaybackInfo?userId=$user" '{}' | jq -r '.MediaSources[0] | "\(.Path) \(.SupportsDirectPlay)"'; }
+check "playing a programme explains how to request it" "$(plays "$tidy")" "/not-requested.mp4 true"
+check "and the video can be streamed" "$(api GET "/Videos/$tidy/stream?static=true&mediaSourceId=${tidy//-/}" | cmp - "$build/notices/not-requested.mp4" && echo same)" same
 api POST "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
 eventually "a favourite becomes a request" '"pid":"b0000001"' bridge_api /requests
 check "with the user's name" "$(bridge_api /requests)" "{\"id\":\"$ann\",\"name\":\"ann\"}"
-check "playing it fails cleanly" "$(api POST "/Items/$tidy/PlaybackInfo?userId=$user" '{}')" '"MediaSources":[]'
+check "playing it now says it is on its way" "$(plays "$tidy")" "/on-its-way.mp4 "
 # get_iplayer gives up quickly without a network; until then it can't be cancelled.
 for _ in {1..100}; do [[ $(bridge_api /requests) == *'"failed"'* ]] && break; sleep 0.3; done
 api DELETE "/UserFavoriteItems/$tidy?userId=$user" >/dev/null
@@ -143,6 +146,7 @@ tea=$(named 'S03E05 The Café & Tea Badge' <<<"$programmes")
 api POST "/UserFavoriteItems/$tea?userId=$user" >/dev/null
 eventually "a request that fails clears the favourite" "favourite=false" favourite "$tea"
 eventually "and is logged" "Could not pass on ann's change" docker logs "$id"
+check "playing without the bridge says so" "$(plays "$tea")" "/unavailable.mp4"
 
 [[ -n ${KEEP:-} ]] && echo "# $base network=$id"
 exit 0
