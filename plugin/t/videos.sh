@@ -22,6 +22,8 @@ ask() { jq -nc --arg url "$1" --arg quality "${2:-best}" --argjson limit "${3:-1
 
 check "page is served" "$(api GET '/web/ConfigurationPage?name=get_iplayer_videos')" GetIplayerVideosPage
 check "page is in the dashboard's menu" "$(api GET '/web/ConfigurationPages?enableInMainMenu=true')" '"DisplayName":"Video downloads"'
+check "but the Settings button opens the settings, as the first page there" \
+    "$(api GET '/web/ConfigurationPages?enableInMainMenu=true' | jq -c '[.[].Name]')" '["get_iplayer","get_iplayer_videos"]'
 check "says when it isn't set up" "$(videos GET)" "Set the video downloader's address"
 settings() { api POST "/Plugins/$plugin/Configuration" "{\"VideosUrl\":\"$1\"}"; }
 settings "http://$metube:8081/"

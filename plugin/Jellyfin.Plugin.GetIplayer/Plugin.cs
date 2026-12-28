@@ -40,7 +40,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
-        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{GetType().Namespace}.configPage.html" },
+        // Jellyfin's Settings button opens the plugin's first page in the menu, so this must be there, and first.
+        new PluginPageInfo
+        {
+            Name = Name,
+            DisplayName = "get_iplayer settings",
+            EmbeddedResourcePath = $"{GetType().Namespace}.configPage.html",
+            EnableInMainMenu = true,
+            MenuIcon = "settings"
+        },
         new PluginPageInfo
         {
             Name = "get_iplayer_videos",
